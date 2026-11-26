@@ -128,7 +128,7 @@
     constructor(connection,{createClient,isCurrent=()=>true,onStep=()=>{},onGroupState=()=>{},onActivity=()=>{},signal}={}){
       this.connection=connection;this.createClient=createClient||(options=>connection.multiProgram.createClient(options));
       this.isCurrent=isCurrent;this.onStep=onStep;this.onGroupState=onGroupState;this.onActivity=onActivity;this.signal=signal;
-      this.cancelled=false;this.initialized=false;this.records=new Map();this.jobs=new Set();this.shared={comboPower:3};
+      this.cancelled=false;this.initialized=false;this.preparing=false;this.records=new Map();this.jobs=new Set();this.shared={comboPower:3};
       this.waiters=new Set();this.error=null;this.preparedLearned=false;this.taskContexts=new Map();
     }
     check(context){
@@ -137,7 +137,13 @@
         throw failure('这次脚本运行已取消。','CANCELLED');
     }
     report(){
+      // Cancellation of one script can settle a sibling before STOP is acknowledged.
+      // Keep the UI's owner (and its busy lock) until stop() finishes cleanup.
+      if(this.cancelled&&owner===this)return;
       const active=[...this.records.values()].filter(record=>record.context&&!record.context.finished&&!record.context.cancelled).map(record=>record.group.groupId);
+      if(this.preparedLearned&&!active.length&&!this.preparing&&!this.cancelled){
+        this.preparedLearned=false;this.connection.learned?.releasePreparedRun?.();
+      }
       this.onActivity({active,outputs:this.client?.sensor?.flags?this.client.sensor.flags>>4&7:0,waiting:!active.length});
     }
     delay(ms,context){
@@ -257,14 +263,37 @@
       return [...this.records.values()].filter(record=>record.group.trigger?.type==='message'&&record.group.trigger.message===message)
         .map(record=>this.launch(record));
     }
-    async toggleGroup(groupId){
-      this.check();const record=this.records.get(groupId);
+    async toggleGroup(groupId,input){
+      this.check();
+      if(this.preparing)throw failure('正在准备程序，请稍候。','BUSY');
+      if(!this.running){
+        const next=validateSnapshot(input||{...this.snapshot,manualGroupId:groupId});
+        if(!next.groups.some(group=>group.groupId===groupId))throw failure('找不到这个程序组。','GROUP');
+        this.preparing=true;this.report();
+        try{
+          if(this.connection.learned){
+            this.preparedLearned=true;
+            await this.connection.learned.prepareRun(next.groups.flatMap(group=>group.items));
+          }else if(next.groups.some(group=>hasLearned(group.items)))throw failure('设备未提供口令学习状态。','UNSUPPORTED');
+          this.check();requireProgramReady(this.connection);
+          // Every old script is finished. Replace only its immutable snapshot;
+          // output state, client counters and namespace stay on the same session.
+          this.snapshot=next;
+          this.records=new Map(next.groups.map((group,index)=>[group.groupId,{group,token:index+1,initialInvocationId:0,context:null}]));
+          this.launch(this.records.get(groupId));
+          return {state:'running'};
+        }finally{this.preparing=false;this.report();}
+      }
+      const record=this.records.get(groupId);
       if(!record)throw failure('找不到这个程序组。','GROUP');
       if(record.context&&!record.context.finished&&!record.context.cancelled){
-        const previous=record.context;this.cancelContext(record);
-        try{await this.client.endGroup(record.token);}catch(error){if(record.context===previous||error.code!=='CANCELLED')throw error;}
-        if(record.context===previous)this.onGroupState(groupId,'IDLE');
-        this.report();return {state:'stopped'};
+        const previous=record.context;this.preparing=true;this.report();this.cancelContext(record);
+        try{
+          try{await this.client.endGroup(record.token);}catch(error){if(record.context===previous||error.code!=='CANCELLED')throw error;}
+          this.check();
+          if(record.context===previous)this.onGroupState(groupId,'IDLE');
+          return {state:'stopped'};
+        }finally{this.preparing=false;this.report();}
       }
       this.launch(record);return {state:'running'};
     }
@@ -289,6 +318,7 @@
         if(!this.client.sensor)throw failure('没有收到主机传感器数据。','SENSOR_STALE');
       }
       const initial=snapshot.launchOrder.map(id=>this.launch(this.records.get(id)));
+      this.preparing=false;this.report();
       await Promise.all(initial);
       while(this.jobs.size){await Promise.all([...this.jobs]);this.check();}
       this.check();
@@ -297,7 +327,7 @@
     run(input){
       if(this.done)throw failure('这个运行会话已经启动。','USED');
       if(owner)throw failure('已有其他作品正在运行。','BUSY');
-      const snapshot=validateSnapshot(input);this.snapshot=snapshot;owner=this;
+      const snapshot=validateSnapshot(input);this.snapshot=snapshot;owner=this;this.preparing=true;
       this.done=this.execute(snapshot).catch(async error=>{await this.fail(error);throw error;});return this.done;
     }
     async fail(error){
@@ -313,7 +343,7 @@
       this.stopPromise=(async()=>{
         try{await this.client?.stop(reason);}
         finally{
-          this.initialized=false;this.client?.dispose();this.signal?.removeEventListener('abort',this.abort);
+          this.initialized=false;this.preparing=false;this.client?.dispose();this.signal?.removeEventListener('abort',this.abort);
           if(this.preparedLearned)this.connection.learned?.stop(reason);
           for(const record of this.records.values())this.onGroupState(record.group.groupId,'IDLE');
           if(owner===this)owner=null;this.report();

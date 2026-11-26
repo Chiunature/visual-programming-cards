@@ -829,6 +829,9 @@
           : getParamOptionDisplay(definition, value);
       }
       if (definition.type === "number") {
+        if (CardModelSession.current.id === 'keleqi') {
+          return `${Number(value.toFixed(getNumberPrecision(definition)))}${definition.unit || ""}`;
+        }
         const fullText = formatParamNumber(value);
         const shortText = (fullText.match(/^-?(?:\d\.?){1,3}/)?.[0] || fullText).replace(/\.$/, "");
         return `${shortText}${definition.unit || ""}`;

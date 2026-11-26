@@ -661,6 +661,114 @@
         },
         "schemaVersion": 2
       }
+    },
+    {
+      "manifestSha256": "65c9138ff53092ac40350b17a698da00287391ed3ebfe8306d24e9dfa30bfd3d",
+      "release": {
+        "app": {
+          "applicationId": "com.xiaobai.remote",
+          "versionCode": 39,
+          "versionName": "1.3.1"
+        },
+        "firmware": {
+          "appBase": 134230016,
+          "asset": "assets/firmware/xiaobai_py32_2.3.0_l2_dac5283194bceba70e5ab454262dcea9f2f45e06abdb5e3810e94a9d6a6b5e5b_pe05d49ca791a71ed.ota",
+          "boardId": 258,
+          "erasePage": 128,
+          "format": 2,
+          "imageSha256": "dac5283194bceba70e5ab454262dcea9f2f45e06abdb5e3810e94a9d6a6b5e5b",
+          "imageSize": 50004,
+          "layoutId": 2,
+          "minBootVersion": 131072,
+          "packageSha256": "e05d49ca791a71ed855ec75039f8b4ae20748874d70ab8649598c88dad782cef",
+          "packageSize": 50132,
+          "protocol": 1,
+          "version": 131840,
+          "versionName": "2.3.0"
+        },
+        "schemaVersion": 2
+      }
+    },
+    {
+      "manifestSha256": "af10930096362d88aecfd9f3b3dfd8199677d68593f9f34eb6827be86cbb7107",
+      "release": {
+        "app": {
+          "applicationId": "com.xiaobai.remote",
+          "versionCode": 40,
+          "versionName": "1.3.2"
+        },
+        "firmware": {
+          "appBase": 134230016,
+          "asset": "assets/firmware/xiaobai_py32_2.3.0_l2_dac5283194bceba70e5ab454262dcea9f2f45e06abdb5e3810e94a9d6a6b5e5b_pe05d49ca791a71ed.ota",
+          "boardId": 258,
+          "erasePage": 128,
+          "format": 2,
+          "imageSha256": "dac5283194bceba70e5ab454262dcea9f2f45e06abdb5e3810e94a9d6a6b5e5b",
+          "imageSize": 50004,
+          "layoutId": 2,
+          "minBootVersion": 131072,
+          "packageSha256": "e05d49ca791a71ed855ec75039f8b4ae20748874d70ab8649598c88dad782cef",
+          "packageSize": 50132,
+          "protocol": 1,
+          "version": 131840,
+          "versionName": "2.3.0"
+        },
+        "schemaVersion": 2
+      }
+    },
+    {
+      "manifestSha256": "689ce29e50e075ddf441d2857d4fff85de713b198fe04a3d039967e67484e0a5",
+      "release": {
+        "app": {
+          "applicationId": "com.xiaobai.remote",
+          "versionCode": 41,
+          "versionName": "1.3.3"
+        },
+        "firmware": {
+          "appBase": 134230016,
+          "asset": "assets/firmware/xiaobai_py32_2.3.0_l2_dac5283194bceba70e5ab454262dcea9f2f45e06abdb5e3810e94a9d6a6b5e5b_pe05d49ca791a71ed.ota",
+          "boardId": 258,
+          "erasePage": 128,
+          "format": 2,
+          "imageSha256": "dac5283194bceba70e5ab454262dcea9f2f45e06abdb5e3810e94a9d6a6b5e5b",
+          "imageSize": 50004,
+          "layoutId": 2,
+          "minBootVersion": 131072,
+          "packageSha256": "e05d49ca791a71ed855ec75039f8b4ae20748874d70ab8649598c88dad782cef",
+          "packageSize": 50132,
+          "protocol": 1,
+          "version": 131840,
+          "versionName": "2.3.0"
+        },
+        "schemaVersion": 2
+      }
+    },
+    {
+      "manifestSha256": "6812c336124bd951ff02db8b693e8c718287e63826ae066d5d27047cea89a678",
+      "release": {
+        "app": {
+          "applicationId": "com.xiaobai.remote",
+          "versionCode": 42,
+          "versionName": "1.3.4"
+        },
+        "firmware": {
+          "appBase": 134230016,
+          "asset": "assets/firmware/xiaobai_py32_2.3.0_l2_dac5283194bceba70e5ab454262dcea9f2f45e06abdb5e3810e94a9d6a6b5e5b_pe05d49ca791a71ed.ota",
+          "boardId": 258,
+          "erasePage": 128,
+          "format": 2,
+          "imageSha256": "dac5283194bceba70e5ab454262dcea9f2f45e06abdb5e3810e94a9d6a6b5e5b",
+          "imageSize": 50004,
+          "layoutId": 2,
+          "minBootVersion": 131072,
+          "packageSha256": "e05d49ca791a71ed855ec75039f8b4ae20748874d70ab8649598c88dad782cef",
+          "packageSize": 50132,
+          "protocol": 1,
+          "version": 131840,
+          "versionName": "2.3.0"
+        },
+        "schemaVersion": 2
+      }
     }
   ],
   "schemaVersion": 1

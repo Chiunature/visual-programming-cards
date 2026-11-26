@@ -81,7 +81,7 @@
   options.addEventListener('pointerup',endDrag);options.addEventListener('pointercancel',endDrag);
   options.addEventListener('lostpointercapture',event=>{if(event.target===options)endDrag(event);});
   options.addEventListener('click',event=>{if(performance.now()<suppressClickUntil){event.preventDefault();event.stopImmediatePropagation();}},true);
-  const shortDescriptions={xiaobai:'电机 · 点阵 · 语音',lbs2206:'双电机编程小车','spark-ai':'电机 · 传感器 · 点阵',tc01:'双电机独立控制',receiver2226:'组合电机 · 第三路电机'};
+  const shortDescriptions={keleqi:'三端口电机 · 传感器 · 点阵',xiaobai:'电机 · 点阵 · 语音',lbs2206:'双电机编程小车','spark-ai':'电机 · 传感器 · 点阵',tc01:'双电机独立控制',receiver2226:'组合电机 · 第三路电机'};
   function error(text){const p=picker.querySelector('.model-error');p.textContent=text;p.hidden=false;}
   function renderEntry(){
     const model=CardModelSession.current;
@@ -98,7 +98,10 @@
     picker.querySelector('.model-error').hidden=true;
     fromEntry=selected;
     drag=null;suppressClickUntil=0;options.classList.remove('model-dragging');
-    options.replaceChildren(...CardModels.list().map(model=>{
+    const models=CardModels.list();
+    const keleqiIndex=models.findIndex(model=>model.id==='keleqi');
+    if(keleqiIndex>=0&&keleqiIndex!==1)models.splice(1,0,models.splice(keleqiIndex,1)[0]);
+    options.replaceChildren(...models.map(model=>{
       const button=document.createElement('button');button.type='button';button.className='model-card';button.dataset.modelId=model.id;
       const art=document.createElement('div');art.className='model-card-art';const img=document.createElement('img');img.src=model.image;img.alt=model.name;art.append(img);
       const info=document.createElement('div');info.className='model-card-info';

@@ -6,7 +6,7 @@
   const immutable=value=>{if(value&&typeof value==='object'){for(const child of Object.values(value))immutable(child);Object.freeze(value);}return value;};
   // This pin is generated only when a signed package is bound to a new App release.
   // BEGIN GENERATED FIRMWARE RELEASE PIN
-  const METADATA=immutable({"bound":true,"app":{"applicationId":"com.xiaobai.remote","versionCode":38,"versionName":"1.3.0"},"firmware":{"boardId":258,"protocol":1,"version":131840,"layoutId":2,"imageSha256":"dac5283194bceba70e5ab454262dcea9f2f45e06abdb5e3810e94a9d6a6b5e5b"},"manifestSha256":"585df4db030dde6851ff20ce56014c3d492becc27c519485a30b30aa38731621"});
+  const METADATA=immutable({"bound":true,"app":{"applicationId":"com.xiaobai.remote","versionCode":42,"versionName":"1.3.4"},"firmware":{"boardId":258,"protocol":1,"version":131840,"layoutId":2,"imageSha256":"dac5283194bceba70e5ab454262dcea9f2f45e06abdb5e3810e94a9d6a6b5e5b"},"manifestSha256":"6812c336124bd951ff02db8b693e8c718287e63826ae066d5d27047cea89a678"});
   // END GENERATED FIRMWARE RELEASE PIN
   const MANIFEST_ASSET='assets/firmware/release.json';
   const HASH=/^[0-9a-f]{64}$/;

@@ -4,7 +4,7 @@ const {chromium}=require('playwright');
 const {staticServer}=require('./editor-start-palette.spec.cjs');
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 (async()=>{
-  const server=await staticServer(),browser=await chromium.launch({headless:true});
+  const server=await staticServer(),browser=await chromium.launch({headless:true,channel:process.env.CARD_BROWSER_CHANNEL});
   try{
     for(const [modelId,width,height] of [['xiaobai',1280,800],['xiaobai',844,390],['tc01',844,390]]){
       const context=await browser.newContext({viewport:{width,height},hasTouch:true,reducedMotion:'reduce'});

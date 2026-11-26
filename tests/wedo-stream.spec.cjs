@@ -10,7 +10,7 @@ const snapshot=(groups,manualGroupId)=>({modelId:'xiaobai',groups,...(manualGrou
 const show=(uid,value)=>block(uid,'display-number',{value});
 const wait=(uid,duration)=>block(uid,'wait-time',{duration});
 
-function fixture(){
+function fixture(timing={}){
   let listener,client,serial=0,sample=0;
   const frames=[],applied=[],jobs=[],state={ir:20,flags:9,tilt:1};
   const link={
@@ -38,7 +38,7 @@ function fixture(){
   const version=0x020300;
   const connection={enterProgram:async()=>{},ensureFirmware:async()=>true,
     firmware:{snapshot:()=>({ready:true,targetVersion:version,currentVersion:version,epoch:'e',actual:{epoch:'e',info:{version,mode:0,imageValid:true}}})},
-    multiProgram:{createClient(options){client=new P.SessionClient(link,{...options,timing:{controlMs:40,queryMs:30,taskMs:1000}});return client;}}
+    multiProgram:{createClient(options){client=new P.SessionClient(link,{...options,timing:{controlMs:40,queryMs:30,taskMs:1000,...timing}});return client;}}
   };
   const timer=setInterval(()=>sensor(),25);
   return {connection,link,frames,applied,state,sensor,reply,get client(){return client;},cleanup(){clearInterval(timer);client?.dispose();}};
@@ -182,11 +182,14 @@ test('STOP remains dispatchable while an in-flight START is waiting for native c
 });
 
 test('a waiting voice task survives more than 64 actions in a different group',async()=>{
-  const f=fixture();const session=new R.SessionCoordinator(f.connection);
+  // Windows may schedule each intentional zero-delay script yield at 15.6ms.
+  // Keep this identity-retention test independent of a synthetic 1s deadline.
+  const f=fixture({taskMs:5000});const session=new R.SessionCoordinator(f.connection);
   try{
     const result=session.run(snapshot([group('a',[block('voice','speech-wait',{phrase:'ASR_01'}),show('end-a',1)]),
       group('b',Array.from({length:70},(_,i)=>show('b-'+i,i%100)))]));
-    await until(()=>f.applied.length>=71);
+    result.catch(()=>{});
+    await until(()=>f.applied.length>=71,3000);
     const voice=f.frames.find(m=>m.kind===P.KIND.ACTION&&m.opcode===0x51);
     assert.ok(f.client.actions.has(voice.task));assert.ok(f.client.records.has(voice.task));
     f.reply(voice,P.STATE.DONE);await result;

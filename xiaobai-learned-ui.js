@@ -149,7 +149,7 @@
       if (dialog.open || !active) return;
       const flow = active;
       active = null;
-      if (flow.kind === 'learning' && !flow.service.getSnapshot().learning?.terminal) {
+      if (flow.kind === 'learning' && !flow.preparing && !flow.service.getSnapshot().learning?.terminal) {
         Promise.resolve().then(() => flow.service.cancelLearning()).catch(() => {});
       }
     });
@@ -181,16 +181,29 @@
   function openMemo(service, slot, success) {
     open({kind: 'memo', service, slot, success, draft: service.getMemo(slot) || ''});
   }
-  function beginLearning(service, slot, replace) {
+  async function beginLearning(service, slot, replace) {
+    // The first click owns the whole preparation gap. A duplicate click must
+    // not replace its modal or send a second learning request after STOP.
+    if (active && (active.service !== service || active.slot !== slot || active.kind === 'memo' ||
+        active.kind === 'confirm' && !replace ||
+        active.kind === 'learning' && !active.error && !service.getSnapshot().learning?.terminal)) return;
     const denied = permission(service, slot);
     if (denied) { notice(denied); return; }
     if (active) finish();
     // A terminal snapshot can outlive a closed editor. Clear it before the
     // async preparation gap so it cannot be mistaken for this new task.
     if (service.getSnapshot().learning?.terminal) service.dismissLearning();
-    if (!open({kind: 'learning', service, slot, replace, task: null})) return;
+    if (!open({kind: 'learning', service, slot, replace, task: null, preparing: true})) return;
     const flow = active;
     try {
+      // Script completion leaves physical outputs and a device session alive.
+      // Learning must wait for that session's real STOP confirmation first.
+      await window.CardProgram?.prepareLearning?.();
+      if (active !== flow || flow.cancelling) return;
+      const changed = permission(service, slot);
+      if (changed) throw new Error(changed);
+      if (document.hidden || location.hash !== '#editor') throw new Error('请返回编程页面后再学习口令。');
+      flow.preparing = false;
       const pending = service.learn(slot, {replace});
       flow.task = service.getSnapshot().learning?.task ?? null;
       syncDialog();
@@ -202,6 +215,8 @@
         syncDialog();
       });
     } catch (error) {
+      if (active !== flow) return;
+      flow.preparing = false;
       flow.error = errorText(error);
       renderDialog(true);
     }
@@ -233,6 +248,10 @@
   async function cancel() {
     const flow = active;
     if (!flow || flow.kind !== 'learning' || flow.cancelling) return;
+    // STOP is a separate safety operation. Cancelling before it completes
+    // retires this UI flow without later sending LEARN or cancelling a task
+    // which this flow has not created.
+    if (flow.preparing) { finish(); return; }
     const learning = flow.service.getSnapshot().learning;
     if (learning?.terminal || (!learning && flow.error)) { finish(); return; }
     flow.cancelling = true;
@@ -277,7 +296,12 @@
       if (!flow.replace && slotInfo(flow.service.getSnapshot(), flow.slot).state === 'learned') {
         finish();
         openRelearn(flow.service, flow.slot);
-      } else beginLearning(flow.service, flow.slot, flow.replace);
+      } else {
+        // Retire the failed flow before starting a new preparation. Otherwise
+        // its cleared error would look like a duplicate in-flight click.
+        finish();
+        beginLearning(flow.service, flow.slot, flow.replace);
+      }
     } catch (error) {
       if (active !== flow) return;
       flow.retrying = false;
@@ -403,7 +427,7 @@
     if (location.hash === '#editor') return;
     // Mode changes terminate the device task via the connection service.
     // Cancel as well if the modal initiated a request before that hook ran.
-    if (active?.kind === 'learning' && !active.service.getSnapshot().learning?.terminal) {
+    if (active?.kind === 'learning' && !active.preparing && !active.service.getSnapshot().learning?.terminal) {
       const service = active.service;
       Promise.resolve().then(() => service.cancelLearning()).catch(() => {});
     }

@@ -1,0 +1,62 @@
+/* Host-only update dialog; retain the incumbent blue/white firmware controls. */
+.keleqi-firmware-dialog{box-sizing:border-box;width:min(560px,calc(100vw - 32px));max-width:none;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);padding:0;border:0;border-radius:20px;background:#fff;color:#203b53;font-family:inherit;overflow:hidden}
+.keleqi-firmware-dialog[open]{display:flex;flex-direction:column}
+.keleqi-firmware-dialog::backdrop{background:#24445f88}
+.keleqi-firmware-dialog [hidden]{display:none!important}
+.keleqi-firmware-dialog *{box-sizing:border-box}
+.keleqi-firmware-dialog ::selection{background:#cce8ff;color:#203b53}
+.kfw-header{display:flex;flex:none;align-items:flex-start;justify-content:space-between;gap:20px;padding:24px 26px 18px;border-bottom:1px solid #dfebf5}
+.kfw-header>div{min-width:0}
+.kfw-header h2{font-size:22px;line-height:1.3;font-weight:750;margin:0 0 8px;outline:none}
+.kfw-message{font-size:14px;line-height:1.55;color:#526d83;margin:0;overflow-wrap:anywhere}
+.keleqi-firmware-dialog button{font-family:inherit;font-size:14px;font-weight:650;line-height:1.2;min-height:44px;padding:10px 16px;border:1px solid #c3d9eb;border-radius:10px;color:#216aab;background:#fff;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.keleqi-firmware-dialog button:hover:not(:disabled){background:#edf6ff}
+.keleqi-firmware-dialog button:active:not(:disabled){background:#deefff;transform:translateY(1px)}
+.keleqi-firmware-dialog button:focus-visible{outline:3px solid #65b4ff;outline-offset:2px}
+.keleqi-firmware-dialog button:disabled{opacity:.5;cursor:default}
+.keleqi-firmware-dialog .kfw-dismiss{display:grid;flex:none;place-items:center;min-height:44px;width:44px;height:44px;padding:10px;border:0;background:#edf4fa;color:#496d8a}
+.kfw-dismiss svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.kfw-body{overflow:auto;overscroll-behavior:contain;min-height:0;padding:0 26px;scrollbar-color:#b8cce0 #f0f5fa}
+.kfw-version-panel{padding:24px 0}
+.kfw-versions{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:0}
+.kfw-versions>div{min-width:0}
+.kfw-versions dt{font-size:13px;line-height:1.4;color:#526d83;margin:0 0 8px}
+.kfw-versions dd{font-size:22px;line-height:1.4;font-weight:700;font-variant-numeric:tabular-nums;margin:0;overflow-wrap:anywhere}
+.kfw-target-reason{font-size:13px;line-height:1.5;color:#526d83;margin:14px 0 0;overflow-wrap:anywhere}
+.kfw-version-panel[data-state="available"] .kfw-target-reason{color:#1269ad}
+.kfw-version-panel[data-state="current"] .kfw-target-reason{color:#22664e}
+.kfw-unavailable,.kfw-confirmation{padding:16px 0 22px;border-top:1px solid #dfebf5}
+.kfw-unavailable h3{font-size:16px;line-height:1.4;font-weight:700;margin:0 0 6px}
+.kfw-unavailable p,.kfw-confirmation p{font-size:13px;line-height:1.65;color:#526d83;margin:0;overflow-wrap:anywhere}
+.keleqi-firmware-dialog .kfw-primary{color:#fff;background:#0872cc;border-color:#0872cc}
+.keleqi-firmware-dialog .kfw-primary:hover:not(:disabled){background:#0665b6}
+.kfw-progress-wrap{padding:16px 0 22px;border-top:1px solid #dfebf5}
+.kfw-progress-heading{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin-bottom:10px}
+.kfw-progress-heading strong{font-size:14px;line-height:1.5;font-weight:650}
+.kfw-progress-text{font-size:13px;line-height:1.5;color:#526d83;font-variant-numeric:tabular-nums;text-align:right}
+.kfw-progress{display:block;appearance:none;width:100%;height:10px;border:0;border-radius:6px;background:#e0ecf6;accent-color:#0872cc;overflow:hidden}
+.kfw-progress::-webkit-progress-bar{background:#e0ecf6}
+.kfw-progress::-webkit-progress-value{background:#0872cc;border-radius:6px}
+.kfw-progress::-moz-progress-bar{background:#0872cc}
+.kfw-progress-note{font-size:12px;line-height:1.5;color:#526d83;margin:8px 0 0}
+.kfw-attention{font-size:13px;line-height:1.5;color:#9a4e18;margin:0;padding:0 0 18px;overflow-wrap:anywhere}
+.kfw-footer{flex:none;padding:14px 26px 16px;border-top:1px solid #dfebf5}
+.kfw-operation-note{font-size:12px;line-height:1.5;color:#526d83;margin:0 0 10px;overflow-wrap:anywhere}
+.kfw-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px}
+.kfw-actions button{min-width:96px}
+.keleqi-firmware-dialog[data-phase="success"] .kfw-message{color:#22664e}
+.keleqi-firmware-dialog[data-phase="error"] .kfw-message,.keleqi-firmware-dialog[data-phase="recovery"] .kfw-message{color:#9a4e18}
+@media(max-height:440px) and (orientation:landscape){
+  .keleqi-firmware-dialog{max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px);border-radius:16px}
+  .kfw-header{padding:14px 22px 12px;gap:16px}.kfw-header h2{font-size:19px;margin-bottom:5px}.kfw-message{font-size:13px}
+  .kfw-body{padding-inline:22px}.kfw-version-panel{padding-block:16px}.kfw-versions dd{font-size:20px}.kfw-target-reason{margin-top:10px}
+  .kfw-unavailable,.kfw-confirmation,.kfw-progress-wrap{padding-block:12px}.kfw-unavailable h3{font-size:14px;margin-bottom:4px}
+  .kfw-progress-heading{margin-bottom:6px}.kfw-footer{padding:10px 22px}
+}
+@media(max-width:600px){
+  .keleqi-firmware-dialog{width:calc(100vw - 24px);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px)}
+  .kfw-header{padding:20px 18px 16px;gap:12px}.kfw-header h2{font-size:20px}
+  .kfw-body{padding-inline:18px}.kfw-versions{gap:18px}.kfw-versions dd{font-size:20px}
+  .kfw-footer{padding:12px 18px}.kfw-actions button{min-width:86px}.kfw-actions{gap:8px}
+  .kfw-progress-heading{align-items:flex-start;flex-direction:column;gap:2px}
+}

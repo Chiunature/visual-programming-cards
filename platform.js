@@ -67,6 +67,7 @@
   }
   function suspend() {
     window.CardOta?.cancelForBackground?.();
+    window.CardBluetooth?.suspendFirmware?.();
     window.CardProgram?.stop("应用进入后台，程序停止").catch(()=>{});
     (window.CardModelSession ? window.CardModelSession.current.remote?.close?.() : window.CardRemote?.close());
     cancelDrag();
@@ -80,6 +81,7 @@
     closeParamEditor();
   }
   async function back(app) {
+    if(window.CardBluetooth?.firmwareBack?.())return;
     if(window.CardOta?.back?.())return;
     if(window.CardLearnedCommands?.back())return;
     if(window.CardBuildings?.back())return;

@@ -109,10 +109,63 @@ async function main(){
   await command('asr 13 '+voice.lo+' '+voice.hi+' '+voice.task+' '+voice.item+' 0 0 0');
   await voiceDone;assert.ok(steps.some(step=>step.scenario===scenario&&step.uid==='after-hit'));
   await coordinator.stop();
+
+  scenario='idle-snapshot-refresh';coordinator=makeCoordinator();
+  await coordinator.run(shot([group('m',[
+    block('idle-gear','motor-power',{power:1}),block('idle-continuous','motor-forward-continuous',{port:'L'})
+  ])]));
+  assert.equal(coordinator.running,false);
+  const client=coordinator.client,session=[client.sessionLo,client.sessionHi];
+  const firstTask=client.counter;
+  await coordinator.toggleGroup('z',shot([
+    group('z',[block('fourth-gear','speed-up'),show('fourth-done',7)]),
+    group('a',[show('unused-a',1)]),group('k',[show('unused-k',2)]),group('y',[show('unused-y',3)])
+  ],'z'));
+  await until(()=>!coordinator.running&&!coordinator.jobs.size);
+  assert.ok(steps.some(step=>step.scenario===scenario&&step.uid==='fourth-done'));
+  assert.equal(coordinator.records.get('z').token,4);
+  await coordinator.toggleGroup('z',shot([
+    group('z',[block('reindexed-gear','speed-up'),show('reindexed-done',8)]),group('k',[show('unused-k',2)])
+  ],'z'));
+  await until(()=>!coordinator.running&&!coordinator.jobs.size);
+  assert.equal(coordinator.records.get('z').token,2);
+  assert.deepEqual([...coordinator.records.keys()],['k','z']);
+  await coordinator.toggleGroup('a',shot([
+    group('a',[block('new-send','send-message-wait',{message:2}),show('after-new-listener',9)]),
+    group('b',[wait('new-receiver-wait',.05),show('new-receiver',6)],{type:'message',message:2}),
+    group('c',[show('old-message-unmatched',5)],{type:'message',message:1})
+  ],'a'));
+  await until(()=>!coordinator.running&&!coordinator.jobs.size);
+  assert.equal(coordinator.client,client);assert.deepEqual([client.sessionLo,client.sessionHi],session);
+  assert.ok(client.counter>firstTask);
+  assert.equal(steps.some(step=>step.scenario===scenario&&step.uid==='old-message-unmatched'),false);
+  const completed=steps.filter(step=>step.scenario===scenario).map(step=>step.uid);
+  assert.ok(completed.indexOf('new-receiver')<completed.indexOf('after-new-listener'));
+  const refreshed=rows.filter(row=>row.scenario===scenario);
+  const physical=refreshed.flatMap(row=>(row.motor||[]).map(event=>({...event,now:row.now})));
+  const on=physical.findIndex(event=>event.op===0&&event.id===0&&event.dir===1&&event.speed===1);
+  assert.ok(on>=0,'actual C started the continuous left port');
+  const retained=physical.slice(on);
+  assert.deepEqual(retained.map(event=>[event.op,event.id,event.dir,event.speed]),[[0,0,1,1],[0,0,1,2],[0,0,1,3]],
+    'actual C preserves left output across fourth-slot addition, reindex and message refresh');
+  const tx=refreshed.filter(row=>row.tx).map(row=>row.tx);
+  assert.equal(tx.filter(message=>message.kind===M.KIND.START).length,1);
+  assert.equal(tx.some(message=>[M.KIND.STOP,M.KIND.CLOSE].includes(message.kind)),false);
+  assert.deepEqual(tx.filter(message=>message.kind===M.KIND.GROUP_BEGIN).map(message=>message.group),[4,2,1,2]);
+  const taskIds=tx.filter(message=>[M.KIND.GROUP_BEGIN,M.KIND.ACTION].includes(message.kind)).map(message=>message.task);
+  assert.ok(taskIds.every((task,index)=>!index||task>taskIds[index-1]));
+  assert.equal(refreshed.some(row=>row.rx&&(row.rx.kind&127)===M.KIND.ACTION),false,
+    'actual C reports neither invalid new-group actions nor ordinary-action replies');
+  assert.equal(Boolean(client.sensor?.flags&0x10),true,'actual C telemetry still reports the continuous left output');
+  await coordinator.stop();
+  assert.ok(rows.filter(row=>row.scenario===scenario).some(row=>row.motor?.some(event=>event.op===2)),
+    'global Stop still brakes the real C output after idle editing');
   const report={hardware:false,app:release.app,firmwareVersion:version,sourceSha256:sidecar.production_source_sha256,
-    checks:{productionCParser:true,realGattFragments:true,oneStartPerRun:rows.filter(row=>row.tx?.kind===18).length===3,
+    checks:{productionCParser:true,realGattFragments:true,oneStartPerRun:rows.filter(row=>row.tx?.kind===18).length===4,
       noOrdinaryActionReplies:true,motorTakeover:true,oldTimerCannotStopNewMotor:true,
-      sharedSensorValues:true,loopUsesCurrentSample:true,trueVoiceHit:true},
+      sharedSensorValues:true,loopUsesCurrentSample:true,trueVoiceHit:true,
+      idleRefreshSameSession:true,fourthGroupThenReindex:true,continuousOutputRetained:true,
+      sharedPowerRetained:true,editedMessageListeners:true,stopAfterIdleEditing:true},
     scenarios:[...new Set(rows.map(row=>row.scenario))],steps,rows};
   const out=process.env.XIAOBAI_C_REPORT;
   if(out)fs.writeFileSync(out,JSON.stringify(report,null,2)+'\n');

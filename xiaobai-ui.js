@@ -27,14 +27,22 @@
         window.CardBluetooth?.remoteConnection?.()?.learned?.getSnapshot?.().busy)return null;
     return firmware;
   }
+  function programBusy() {
+    return Boolean(starting || stopping || (active &&
+      (!active.toggleGroup || !active.initialized || active.cancelled || active.preparing || active.running)));
+  }
+  function canToggleGroups() {
+    return Boolean(active?.initialized && !active.cancelled && !active.preparing && !starting && !stopping);
+  }
   function render() {
-    window.CardEditor?.setExecutionLocked?.(Boolean(active||starting||stopping));
-    window.CardCanvas?.setRunControlsEnabled?.(Boolean(active?.initialized&&!active.cancelled&&!stopping));
+    const busy=programBusy();
+    window.CardEditor?.setExecutionLocked?.(busy);
+    window.CardCanvas?.setRunControlsEnabled?.(canToggleGroups());
     const checking=checkingFirmware();
     const ownRunBusy=Boolean(active?.toggleGroup&&active.preparedLearned&&
       window.CardBluetooth?.remoteConnection?.()?.id===active.connection?.id);
-    run.disabled=Boolean((active&&!active.toggleGroup)||starting||stopping||(!checking&&(window.CardOta?.busy||(window.CardBluetooth?.busy&&!ownRunBusy)))||window.CardModelSession?.switching);
-    document.body.classList.toggle('program-running',Boolean(active));
+    run.disabled=Boolean((active&&(!active.toggleGroup||active.preparing||active.cancelled))||starting||stopping||(!checking&&(window.CardOta?.busy||(window.CardBluetooth?.busy&&!ownRunBusy)))||window.CardModelSession?.switching);
+    document.body.classList.toggle('program-running',busy);
     const reported=window.CardModelSession?.current.execution.reportsLifecycle;
     const phase=window.CardBluetooth?.executionPhase;
     const connected=window.CardBluetooth?.connected!==false;
@@ -46,7 +54,8 @@
     stop.setAttribute('aria-label','停止程序');stop.title=window.CardModelSession?.current.execution.kind==='compiled'?'取消上传并请求设备暂停':'停止程序并刹停电机';
     run.classList.add('execution-compile');
     window.dispatchEvent(new Event('card-program-state'));
-    run.querySelector('span').textContent=checking&&!active&&!starting&&!stopping?'核对中':reported?({uploading:'发送中','awaiting-start':'待确认',running:'运行中',stopping:'待停止',unknown:'待确认'}[phase]||(active||starting?'准备中':'运行')):(active?.toggleGroup?(active.running?'运行中':'重新运行'):active?'运行中':starting?'准备中':'运行');
+    const label=running?'运行中':busy?'准备中':'运行';
+    run.querySelector('span').textContent=checking&&!active&&!busy?'核对中':reported?({uploading:'发送中','awaiting-start':'待确认',running:'运行中',stopping:'待停止',unknown:'待确认'}[phase]||(active||starting?'准备中':'运行')):label;
   }
   async function halt(reason='程序已停止') {
     stopping++;generation++;const previous=active;active=null;starting=false;highlight(null);render();
@@ -58,13 +67,22 @@
   }
   async function start(groupId=null) {
     if(typeof groupId!=='string')groupId=null;
-    if(starting||stopping||window.CardModelSession?.switching||window.CardModelSession?.selected===false)return;
+    if(starting||stopping||active?.preparing||active?.cancelled||window.CardModelSession?.switching||window.CardModelSession?.selected===false)return;
     if(active){
       if(!active.toggleGroup)return;
-      try{
-        if(groupId){await active.toggleGroup(groupId);render();return;}
-        await halt('重新开始程序。');
-      }catch(error){notice(error.message||'程序操作失败。');return;}
+      if(groupId){
+        const execution=active,ticket=generation;
+        try{
+          const snapshot=execution.running?undefined:window.CardEditor.getRunSnapshot({groupId,all:false});
+          await execution.toggleGroup(groupId,snapshot);
+        }catch(error){if(ticket===generation)notice(error.message||'程序操作失败。');}
+        finally{if(active===execution)render();}
+        return;
+      }
+      const nextGeneration=generation+1;
+      try{await halt('重新开始程序。');}
+      catch(error){notice(error.message||'程序操作失败。');return;}
+      if(generation!==nextGeneration||document.hidden||location.hash!=='#editor')return;
     }
     const checking=checkingFirmware();
     if(checking){
@@ -77,7 +95,7 @@
     const model=scope?.model;
     const ticket=++generation;
     const valid=()=>ticket===generation&&(!scope||scope.isCurrent());
-    let failedPath=null,failedGroupId=null,failedBlockUid=null,sessionOpen=false;
+    let failedPath=null,failedGroupId=null,failedBlockUid=null,sessionOpen=false,wasRunning=false;
     activeBlockUid=null;multiRunning=false;
     highlight(null);starting=true;render();
     try {
@@ -109,6 +127,10 @@
         isCurrent:()=>(!scope||scope.isCurrent())&&window.CardBluetooth?.remoteConnection?.()?.id===connection.id,
         onActivity:()=>{if(valid()){
           if(active?.cancelled){const error=active.error;active=null;highlight(null);if(error)notice(error.message);}
+          else if(active?.toggleGroup){
+            if(wasRunning&&!active.running&&!active.preparing)notice('脚本已完成，可以编辑或再次运行。');
+            wasRunning=Boolean(active.running);
+          }
           render();
         }},
         onProgress:text=>{if(valid()){run.querySelector('span').textContent=text;notice(text+'…');}},
@@ -119,8 +141,7 @@
       active=execution;starting=false;render();notice(spec?.reportsLifecycle?'正在准备上传完整程序。':'正在运行'+(model?.name||'小白')+'程序。');
       const result=await execution.run(snapshot);
       sessionOpen=Boolean(result?.sessionOpen);
-      if(sessionOpen&&valid())notice('脚本已执行完，可以继续触发消息或点击程序组。');
-      else if(valid())notice(spec?.completionMessage || (spec?.reportsLifecycle?(result?.state==='completed'?'设备执行完成':'设备已停止'):spec?.kind&&spec.kind!=='stream'?'程序已发送到设备，请查看设备运行状态。':'程序执行完成，电机已停止。'));
+      if(!sessionOpen&&valid())notice(spec?.completionMessage || (spec?.reportsLifecycle?(result?.state==='completed'?'设备执行完成':'设备已停止'):spec?.kind&&spec.kind!=='stream'?'程序已发送到设备，请查看设备运行状态。':'程序执行完成，电机已停止。'));
     }catch(error){if(valid()){
       failedPath=error.path||null;failedGroupId=error.groupId||activeGroupId;failedBlockUid=error.blockUid||null;notice(error.message||'运行失败');
       if(failedPath){
@@ -166,6 +187,12 @@
       4:'设备模式已切换，程序已停止。',5:'收到语音停止口令，程序已停止。',6:'语音设备异常或等待超时，程序已停止。',7:'加速度传感器不可用，程序已停止。'};
     cancel(detail.reason || (detail.code===2&&reasons[detail.data?.[0]]) || '设备已退出编程模式，程序已停止。');
   });
-  window.CardProgram={stop:halt,runGroup:groupId=>start(groupId),refresh:render,get canToggleGroups(){return Boolean(active?.initialized&&!active.cancelled&&!stopping);},get running(){return Boolean(active||starting||stopping);}};
+  async function prepareLearning() {
+    if(programBusy())throw new Error('请先停止程序，再学习口令。');
+    if(active)await halt();
+    if(active||programBusy())throw new Error('程序状态已变化，请重新开始学习。');
+  }
+  window.CardProgram={stop:halt,prepareLearning,runGroup:groupId=>start(groupId),refresh:render,
+    get canToggleGroups(){return canToggleGroups();},get running(){return programBusy();}};
   render();
 })();

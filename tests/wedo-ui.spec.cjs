@@ -5,7 +5,8 @@ const Multi=require(root+'/xiaobai-multi-runner.js'),source=fs.readFileSync(root
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 function fixture(){
   const elements=new Map(),runs=[],notices=[],headControls=[],locks=[];
-  const classes=()=>({add(){},remove(){},toggle(){}});
+  const classes=()=>{const values=new Set();return {add:key=>values.add(key),remove:key=>values.delete(key),
+    toggle:(key,on)=>on?values.add(key):values.delete(key),contains:key=>values.has(key)};};
   const element=id=>{if(!elements.has(id))elements.set(id,{classList:classes(),setAttribute(){},querySelector(){return this;}});return elements.get(id);};
   const document={hidden:false,body:{classList:classes()},getElementById:element,querySelectorAll:()=>[],addEventListener(){}};
   const groups=['a','b'].map(id=>({groupId:id,startId:'start-'+id,items:[{id:'wait-time',uid:'wait-'+id,params:{duration:1}}]}));
@@ -15,10 +16,12 @@ function fixture(){
   class Coordinator{
     constructor(link,options){this.connection=link;this.options=options;this.toggles=[];runs.push(this);}
     run(snapshot){
-      this.snapshot=snapshot;this.initialized=true;this.preparedLearned=true;this.options.onActivity?.({active:['a','b']});
-      return new Promise(resolve=>{this.finish=()=>resolve({sessionOpen:true,state:'idle'});});
+      this.snapshot=snapshot;this.initialized=true;this.preparedLearned=true;this.running=true;this.options.onActivity();
+      return new Promise(resolve=>{this.finish=()=>{
+        this.running=false;this.preparedLearned=false;this.options.onActivity();resolve({sessionOpen:true,state:'idle'});
+      };});
     }
-    async toggleGroup(id){this.toggles.push(id);}
+    async toggleGroup(id,snapshot){this.toggles.push(id);this.input=snapshot;this.running=true;this.options.onActivity();}
     async stop(){this.stopped=true;this.cancelled=true;this.initialized=false;this.finish?.();}
   }
   const api={...Multi,SessionCoordinator:Coordinator},window={
@@ -32,18 +35,46 @@ function fixture(){
     addEventListener(){},dispatchEvent(){}};
   const context={window,document,location:{hash:'#editor'},Event:class{},cardById:{},program:[],XiaobaiMultiProgram:api,XiaobaiRunner:{},DeviceModels:{}};
   vm.runInNewContext(source,context);
-  return {window,runs,notices,headControls,locks,element,state};
+  return {window,runs,notices,headControls,locks,element,state,groups};
 }
 test('prepared learned-run ownership does not disable v2 global rerun, and idle sessions keep head controls',async()=>{
   const f=fixture(),first=f.element('runProgramBtn').onclick();await flush();
   assert.equal(f.runs.length,1);assert.equal(f.element('runProgramBtn').disabled,false);
   assert.equal(f.headControls.at(-1),true);
   f.runs[0].finish();await first;
-  assert.equal(f.window.CardProgram.running,true);assert.equal(f.element('runProgramBtn').disabled,false);
-  assert.equal(f.locks.at(-1),true);
+  assert.equal(f.window.CardProgram.running,false);assert.equal(f.element('runProgramBtn').disabled,false);
+  assert.equal(f.locks.at(-1),false);assert.equal(f.element('runProgramBtn').textContent,'运行');
+  assert.equal(f.element('pauseProgramBtn').classList.contains('is-program-active'),true);
+  f.groups[1].items[0].params.duration=7;
   await f.window.CardProgram.runGroup('b');assert.deepEqual(f.runs[0].toggles,['b']);
+  assert.equal(f.runs[0].input.groups[1].items[0].params.duration,7);
+  assert.equal(f.window.CardProgram.running,true);
+  await f.window.CardProgram.runGroup('a');assert.equal(f.runs[0].input,undefined);
   await f.window.CardProgram.stop();
   assert.equal(f.headControls.at(-1),false);assert.equal(f.window.CardProgram.running,false);
+});
+test('learning refuses active scripts and waits for confirmed stop after their natural end',async()=>{
+  const f=fixture(),run=f.element('runProgramBtn').onclick();await flush();
+  await assert.rejects(f.window.CardProgram.prepareLearning(),/停止程序/);
+  f.runs[0].finish();await run;
+  let confirmStop;
+  f.runs[0].stop=()=>new Promise(resolve=>{confirmStop=resolve;});
+  const prepare=f.window.CardProgram.prepareLearning();
+  assert.equal(f.locks.at(-1),true);assert.ok(confirmStop);
+  await f.window.CardProgram.runGroup('b');assert.deepEqual(f.runs[0].toggles,[]);
+  confirmStop();await prepare;
+  assert.equal(f.window.CardProgram.running,false);assert.equal(f.locks.at(-1),false);
+});
+test('external UI refresh keeps editing and learning locked while the failed session is stopping',async()=>{
+  const f=fixture(),run=f.element('runProgramBtn').onclick();await flush();
+  const execution=f.runs[0];
+  execution.cancelled=true;execution.running=false;
+  f.window.CardProgram.refresh();
+  assert.equal(f.locks.at(-1),true);assert.equal(f.element('runProgramBtn').disabled,true);
+  await assert.rejects(f.window.CardProgram.prepareLearning(),/停止程序/);
+  await f.window.CardProgram.runGroup('a');assert.deepEqual(execution.toggles,[]);
+  await f.window.CardProgram.stop();await run;
+  assert.equal(f.locks.at(-1),false);
 });
 test('global rerun stops the prior session before creating a new one',async()=>{
   const f=fixture(),first=f.element('runProgramBtn').onclick();await flush();

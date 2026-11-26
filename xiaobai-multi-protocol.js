@@ -119,7 +119,9 @@
       if(!integer(token,0xffffffff)||!token||!integer(serial,0xffffffff)||!serial)
         throw failure('请重新进入编程模式。','MODE');
       this.sessionLo=serial;this.sessionHi=token;this.groupCount=groupCount;this.phase='opening';
-      for(let g=1;g<=groupCount;g++)this.invocations.set(g,{id:initialGroups.includes(g)?g:0,phase:initialGroups.includes(g)?'running':'idle'});
+      // START initializes all four firmware slots. Keep their local identities
+      // available for groups added while scripts are idle, without a new START.
+      for(let g=1;g<=4;g++)this.invocations.set(g,{id:initialGroups.includes(g)?g:0,phase:initialGroups.includes(g)?'running':'idle'});
       const openEpoch=this.epoch;
       try{
         await this.request(this.message(KIND.START,0,0,0,[initialGroups.reduce((mask,g)=>mask|1<<(g-1),0)]),[STATE.READY]);

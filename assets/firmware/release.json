@@ -1,8 +1,8 @@
 {
   "app": {
     "applicationId": "com.xiaobai.remote",
-    "versionCode": 38,
-    "versionName": "1.3.0"
+    "versionCode": 42,
+    "versionName": "1.3.4"
   },
   "firmware": {
     "appBase": 134230016,

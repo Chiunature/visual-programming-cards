@@ -239,6 +239,12 @@
         return this.getSnapshot();
       }catch(error){if(epoch===this.epoch){this.preparingRun=false;this.emit();}throw error;}
     }
+    releasePreparedRun(){
+      if(this.run||this.waiting)throw failure('程序任务尚未结束。','BUSY');
+      // A completed streamed script only releases the local learning mutex.
+      // Keep query identities, slot state and the device connection unchanged.
+      this.preparingRun=false;this.preparedNeedsLearned=false;this.emit();
+    }
     async beginRun(){
       this.session();this.requireFirmware();if(!this.preparingRun||this.run)throw failure('程序尚未通过口令检查。','BUSY');
       const epoch=this.epoch;

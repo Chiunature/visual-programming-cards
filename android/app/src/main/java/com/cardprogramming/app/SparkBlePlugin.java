@@ -240,7 +240,7 @@ public class SparkBlePlugin extends Plugin {
             try {device=adapter.getRemoteDevice(id);}catch(Exception ignored) {}
         }
         if(device==null) {call.reject("设备不在本次扫描结果中，请重新搜索。");return null;}
-        if(!requested.equals("xiaobai") && !requested.equals("spark-ai") && !requested.equals("tc01") && !requested.equals("lbs2206") && !requested.equals("inspect")) {call.reject("未知设备协议");return null;}
+        if(!requested.equals("xiaobai") && !requested.equals("spark-ai") && !requested.equals("tc01") && !requested.equals("lbs2206") && !requested.equals("inspect") && !requested.equals("keleqi")) {call.reject("未知设备协议");return null;}
         UUID service=SERVICE,notify=CHARACTERISTIC,write=requested.equals("spark-ai")?CHARACTERISTIC:WRITE_CHARACTERISTIC;
         if(requested.equals("tc01")) {
             try {
@@ -358,11 +358,15 @@ public class SparkBlePlugin extends Plugin {
         // An unverified discovery candidate never inherits normal control or OTA write authority.
         if(probeOnly&&!OtaProbeGate.validProgramRead(bytes)) {call.reject("只读探测连接不能发送控制指令。","PROBE_READ_ONLY");return;}
         // Validate against the connection profile; LBS frames are never sent to Xiaobai.
-        boolean remote=RemoteFrame.valid(bytes);
-        boolean programming=ProgramFrame.valid(bytes);
+        boolean remote=!profile.equals("keleqi") && RemoteFrame.valid(bytes);
+        boolean programming=!profile.equals("keleqi") && ProgramFrame.valid(bytes);
         boolean multi=profile.equals("xiaobai") && MultiProgramFrame.valid(bytes);
         if(remote && uploadGate.active()) {call.reject("程序发送期间不能使用遥控。");return;}
-        if(profile.equals("tc01")) {
+        if(profile.equals("keleqi")) {
+            // KLQ1 is a streaming protocol. JS owns whole-frame serialization and
+            // CRC/RPC matching; the native lease only admits one conservative BLE chunk.
+            if(bytes.length<1 || bytes.length>20 || bytes.length>negotiatedMtu-3) {call.reject("科乐奇蓝牙分片须为 1 至 20 字节，且不得超过 MTU。");return;}
+        } else if(profile.equals("tc01")) {
             if(!Tc01Frame.valid(bytes,tcLineEnding)||bytes.length>negotiatedMtu-3) {call.reject("无效或超长的 TC-01 遥控字符串。");return;}
             remote=false;remoteUsed=true;
         } else if(profile.equals("lbs2206")) {
@@ -504,7 +508,7 @@ public class SparkBlePlugin extends Plugin {
         // Never continue a partial C4 frame after backgrounding/disconnect intent.
         if(programWrite!=null) {closeConnection(reason);return;}
         if(operation.equals("release")) return;
-        if(probeOnly || ota.active() || !remoteUsed || gatt==null || !subscribed) {closeConnection(reason);return;}
+        if(profile.equals("keleqi") || probeOnly || ota.active() || !remoteUsed || gatt==null || !subscribed) {closeConnection(reason);return;}
         if(!operation.isEmpty()) return;
         remoteUsed=false;
         operation="release";
@@ -674,6 +678,7 @@ public class SparkBlePlugin extends Plugin {
             if(preferred!=null&&(preferred.getProperties()&(BluetoothGattCharacteristic.PROPERTY_WRITE|BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE))!=0) writeCharacteristic=preferred;
             else writeCharacteristic=profile.equals("xiaobai")?fallbackCharacteristic:null;
             if(writeCharacteristic==null) {closeConnection("主机不支持所需的写入能力。");return;}
+            if(profile.equals("keleqi"))fallbackCharacteristic=null; // KLQ2 always writes FFF2, never FFF1.
             if(profile.equals("tc01")) {
                 fallbackCharacteristic=null;
                 int required=tcWriteMode.equals("response")?BluetoothGattCharacteristic.PROPERTY_WRITE:BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE;
