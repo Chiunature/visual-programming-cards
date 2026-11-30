@@ -30,10 +30,7 @@
       active=direction;const s=tilt[direction];rocker.classList.toggle('held',!!s);
       rocker.style.transform=s?`rotateX(${s[0]}deg) rotateY(${s[1]}deg) translateZ(-1px)`:'rotateX(0deg) rotateY(0deg) translateZ(0)';
     }
-    function activate(value,model){
-      root.setAttribute('aria-label',`${model?.name||'小白'}遥控器`);
-      root.querySelector('#xb-shoulders .keys').setAttribute('aria-label',model?.id==='spark-ai'?'功能肩键':'速度肩键');
-      root.querySelector('#xb-color-pad .pad').setAttribute('aria-label',model?.id==='spark-ai'?'功能按键':'电机控制');
+    function activate(value){
       if(value===enabled)return;
       if(!value)update([]);
       enabled=value;dialog.classList.toggle('xiaobai-remote',enabled);root.hidden=!enabled;

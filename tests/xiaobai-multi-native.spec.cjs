@@ -181,7 +181,7 @@ const jdk=homes.map(home=>({javac:path.join(home,'bin/javac'+ext),java:path.join
 assert(jdk,'cached JDK required');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'xiaobai-multi-native-'));
 function run(cmd,args,input){const p=spawnSync(cmd,args,{cwd:root,input,encoding:'utf8',windowsHide:true});if(p.error)throw p.error;assert.equal(p.status,0,p.stdout+'\n'+p.stderr);return p.stdout;}
-const plugin=fs.readFileSync(path.join(native,'SparkBlePlugin.java'),'utf8');
+const plugin=fs.readFileSync(process.env.CARD_NATIVE_PLUGIN||path.join(native,'SparkBlePlugin.java'),'utf8');
 const methods=plugin.match(/    private void beginProgramWrite\([\s\S]*?(?=    @PluginMethod public void beginOta\()/)?.[0];
 assert(methods,'compile the production C4 writer, callback guard and cancellation methods');
 const harness=`package com.cardprogramming.app;
@@ -210,7 +210,7 @@ public final class MultiProgramNativeTest {
  }
  static final class Ota {boolean active(){return false;}}
  final Handler main=new Handler();final Ota ota=new Ota();BluetoothGatt gatt=new BluetoothGatt();BluetoothGattCharacteristic writeCharacteristic=new BluetoothGattCharacteristic();
- String connectionId="epoch-a",operation="",profile="xiaobai";long gattGeneration=1,lastNotificationAt=-1000;boolean foreground=true,subscribed=true;int negotiatedMtu=23,closes;String closeReason="";
+ String connectionId="epoch-a",operation="";long gattGeneration=1,lastNotificationAt=-1000;boolean foreground=true,subscribed=true;int negotiatedMtu=23,closes;String closeReason="";
  PluginCall operationCall;MultiProgramFrame.Transfer programWrite;Runnable programPump;int beginCount;
  void beginOperation(PluginCall call,String name){check(operationCall==null,"one operation owns entire logical frame");beginCount++;operationCall=call;operation=name;}
  void finishOperation(int status){check(status==0,"success only");operationCall.resolve();operationCall=null;operation="";}
@@ -268,7 +268,7 @@ try {
  const file=path.join(temp,'MultiProgramNativeTest.java');fs.writeFileSync(file,harness);
  run(jdk.javac,['-encoding','UTF-8','-d',temp,multiProgramSource,file]);
  process.stdout.write(run(jdk.java,['-cp',temp,'com.cardprogramming.app.MultiProgramNativeTest'],cases.join('\n')+'\n'));
- assert(plugin.includes('boolean multi=profile.equals("xiaobai") && MultiProgramFrame.valid(bytes)'),'only xiaobai profile gains C4');
+ assert(plugin.includes('boolean multi=MultiProgramFrame.valid(bytes)'),'native write validates C4 before dispatch');
  assert(plugin.includes('if(multi) {beginProgramWrite(call,bytes);return;}'),'real native.write uses tested pump');
  assert(plugin.includes('if(programWrite!=null) {closeConnection(reason);return;}'),'disconnect/background cannot continue fragments');
  assert(plugin.includes('final MultiProgramFrame.Transfer transfer=programWrite')&&plugin.includes('final long chunkToken=transfer==null?0:transfer.token();final PluginCall call=operationCall'),'callbacks capture ownership before main.post');

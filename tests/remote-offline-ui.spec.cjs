@@ -1,8 +1,8 @@
 const {chromium}=require('playwright'),assert=require('node:assert/strict');
 (async()=>{const browser=await chromium.launch({channel:'msedge'});try{
- for(const model of ['xiaobai','spark-ai']) for(const android of [false,true]){
+ for(const android of [false,true]){
   const c=await browser.newContext({viewport:{width:844,height:390},hasTouch:true});
-  await c.addInitScript(id=>{localStorage.setItem('cardDefaultModelV1',id);window.__XIAOBAI_BLE_TIMING={firstScanMs:80,defaultScanMs:180};},model);
+  await c.addInitScript(()=>{window.__XIAOBAI_BLE_TIMING={firstScanMs:80,defaultScanMs:180};});
   if(android)await c.addInitScript(require('./mock-android.cjs'));
   const p=await c.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
   await p.goto('http://127.0.0.1:4173/dist/#home');await p.getByRole('tab',{name:'遥控',exact:true}).click();
@@ -13,7 +13,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
    const at=await point(key);await p.mouse.move(at.x,at.y);await p.mouse.down();await p.waitForTimeout(key==='up'?650:240);
    assert.equal(await p.locator(`[data-remote-key=${key}]`).getAttribute('aria-pressed'),'true',`${android?'Android':'web'} ${key} stays pressed across refresh`);
    if(key==='up')assert.equal(await p.locator('#xb-dpad-demo .rocker.held').count(),1);
-   if(key==='Y'&&!android&&model==='xiaobai')await p.screenshot({path:'artifacts/xiaobai-offline-press.png'});
+   if(key==='Y'&&!android)await p.screenshot({path:'artifacts/xiaobai-offline-press.png'});
    await p.mouse.up();assert.equal(await p.locator('#remoteControl [aria-pressed=true]').count(),0);
   }
   await p.locator('[data-remote-key=up]').focus();await p.keyboard.down('ArrowUp');await p.waitForTimeout(650);
@@ -26,7 +26,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   if(android){
    assert.equal(await p.evaluate(()=>mockBle.calls.filter(c=>c.method==='write').length),0,'offline input never writes BLE');
    // Start a real mock connection while an offline key remains physically held.
-   await p.evaluate(id=>{mockBle.devices=[{name:id==='spark-ai'?'Spark_AI':'Xiaobai',deviceId:'late-connect',rssi:-40}];return CardBluetooth.ensureConnected();},model);
+   await p.evaluate(()=>{mockBle.devices=[{name:'Xiaobai',deviceId:'late-connect',rssi:-40}];return CardBluetooth.ensureConnected();});
    const at=await point('up');await p.mouse.move(at.x,at.y);await p.mouse.down();
    await p.waitForFunction(()=>document.querySelector('#remoteControl .remote-connection').classList.contains('is-connected'));
    await p.waitForTimeout(450);
@@ -38,5 +38,5 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   await p.locator('#remoteControl .remote-back').click();await p.waitForFunction(()=>!CardPageTransition.busy);
   assert.deepEqual(errors,[]);await c.close();
  }
- console.log('PASS web and Android offline: ten key animations, long holds, keyboard, independent touch release, cancel; no BLE writes; reconnect clears held input; both Xiaobai and Spark AI.');
+ console.log('PASS Xiaobai web and Android offline: ten key animations, long holds, keyboard, independent touch release, cancel; no BLE writes; reconnect clears held input.');
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

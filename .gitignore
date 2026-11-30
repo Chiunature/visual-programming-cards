@@ -21,3 +21,14 @@ android/app/src/main/jniLibs/
 /test-results/
 /playwright-report/
 /coverage/
+
+# Native signing files and workstation state
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+*.ipa
+*.xcarchive/
+DerivedData/
+xcuserdata/
+*.xcuserstate

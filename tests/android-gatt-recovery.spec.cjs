@@ -41,7 +41,7 @@ public final class NativeGattRecoveryTest {
     final Map<String,String> values=new HashMap<>();
     PluginCall(String id){this.id=id;}
     String getString(String key,String fallback){if(key.equals("connectionId"))return id==null?fallback:id;if(key.equals("deviceId"))return deviceId;if(key.equals("profile"))return profile;return values.getOrDefault(key,fallback);}
-    boolean getBoolean(String key,boolean fallback){return fallback;}int getInt(String key,int fallback){return fallback;}
+    boolean getBoolean(String key,boolean fallback){return fallback;}
     void resolve(){resolves++;}void resolve(JSObject value){result=value;resolves++;}
     void reject(String value){reject(value,null);}void reject(String value,String valueCode){reason=value;code=valueCode;rejects++;}
   }
@@ -53,7 +53,6 @@ public final class NativeGattRecoveryTest {
       if(next==null)break;Runnable r=next.getKey();now=next.getValue();tasks.remove(r);r.run();}now=until;}
   }
   static final class Ota {boolean running,closed;int closes;boolean active(){return running;}void close(){closed=true;running=false;closes++;}}
-  static final class UploadGate {int resets;void reset(){resets++;}}
   static final class BluetoothGatt {
     static final int GATT_SUCCESS=0;int disconnects,closes,writes;boolean failDisconnect,failClose;
     void disconnect(){disconnects++;if(failDisconnect)throw new IllegalStateException("no callback");}
@@ -89,20 +88,18 @@ public final class NativeGattRecoveryTest {
   static final class BluetoothStatusCodes {static final int SUCCESS=0;}
   static final class Log {static int i(String tag,String text){return 0;}}
   static final class SystemClock {static long elapsedRealtime(){return 0;}}
-  static final class Tc01Frame {static boolean validEnding(String value){return "lf".equals(value);}static byte[] stopped(String value){return new byte[]{1};}}
   static final class RemoteFrame {static byte[] released(){return new byte[]{2};}}
   static final class BleDeviceName {String advertisedName,name;static BleDeviceName resolve(String advertised,String cached){BleDeviceName n=new BleDeviceName();n.advertisedName=advertised;n.name=cached;return n;}}
-  static final UUID SERVICE=UUID.randomUUID(),CHARACTERISTIC=UUID.randomUUID(),WRITE_CHARACTERISTIC=UUID.randomUUID();
-  final Handler main=new Handler();final Ota ota=new Ota();final UploadGate uploadGate=new UploadGate();
+  final Handler main=new Handler();final Ota ota=new Ota();
   final BluetoothAdapter adapter=new BluetoothAdapter(this);final Map<String,BluetoothDevice> found=new HashMap<>();
   final Map<String,BleDeviceName> foundNames=new HashMap<>();final Map<String,Long> foundNameTimes=new HashMap<>();
   final Object callback=new Object();boolean foreground=true,radioOn=true,permitted=true,subscribed=true,remoteUsed=false,probeOnly=false;
   BluetoothGatt gatt=new BluetoothGatt(),closingGatt;BluetoothGattCharacteristic characteristic=new BluetoothGattCharacteristic(),writeCharacteristic=characteristic,fallbackCharacteristic=characteristic;
-  String connectionId="old-epoch",deviceId=ADDRESS,closingReason="",closingEpoch="",closingDeviceId="",operation="",profile="xiaobai",lbsWriteMode="",tcWriteMode="",tcLineEnding="";
+  String connectionId="old-epoch",deviceId=ADDRESS,closingReason="",closingEpoch="",closingDeviceId="",operation="";
   long gattGeneration=1,closingGeneration,connectionNameObservedAt=1;String connectionNameObservation="scan";BleDeviceName connectionName=BleDeviceName.resolve(null,"old host");
   boolean closingTimedOut,closingClientClosed,closingAclDisconnected;Runnable disconnectTimeout,connectTimeout,operationTimeout,otaPump=()->{};
-  byte[][] otaChunks=new byte[][]{{1,2}};int otaChunkIndex=1,negotiatedMtu=247,lbsMaxBytes,lbsSafeActions,allocations,programCancellations,scanStops;
-  Object programWrite;UUID selectedService=SERVICE,selectedNotify=CHARACTERISTIC,selectedWrite=WRITE_CHARACTERISTIC;
+  byte[][] otaChunks=new byte[][]{{1,2}};int otaChunkIndex=1,negotiatedMtu=247,allocations,programCancellations,scanStops;
+  Object programWrite;
   PluginCall queuedConnect,connectCall,operationCall;final List<PluginCall> disconnectCalls=new ArrayList<>();final List<JSObject> events=new ArrayList<>();
   static final long DISCONNECT_TIMEOUT_MS=5000;
   NativeGattRecoveryTest(){found.put(ADDRESS,new BluetoothDevice(this,ADDRESS));found.put(OTHER,new BluetoothDevice(this,OTHER));}
@@ -213,10 +210,13 @@ ${extracted.stop}
       NativeGattRecoveryTest same=new NativeGattRecoveryTest();same.beginOperation(new PluginCall("old-epoch"),"otaWrite");Runnable stale=same.operationTimeout;same.beginOperation(new PluginCall("old-epoch"),"otaWrite");stale.run();check(same.gatt!=null,"same-epoch replacement PluginCall also fences stale timeout");
     });
     scenario("invalid-and-expired-request-never-tears-down-valid-current",()->{
-      for(int kind=0;kind<3;kind++){
-        NativeGattRecoveryTest x=new NativeGattRecoveryTest();BluetoothGatt live=x.gatt;PluginCall invalid=new PluginCall("invalid");if(kind==0)invalid.profile="unknown";else if(kind==1)invalid.profile="tc01";else invalid.deviceId="expired";
-        x.requestConnect(invalid);check(invalid.rejects==1&&x.gatt==live&&live.closes==0&&live.disconnects==0&&x.queuedConnect==null,"invalid switch leaves current intact kind "+kind);
+      NativeGattRecoveryTest current=new NativeGattRecoveryTest();BluetoothGatt live=current.gatt;
+      for(String profile:new String[]{"unknown","spark-ai","tc01","lbs2206","keleqi","receiver2226","inspect"}){
+        PluginCall invalid=new PluginCall("invalid");invalid.profile=profile;current.requestConnect(invalid);
+        check(invalid.rejects==1&&current.gatt==live&&live.closes==0&&live.disconnects==0&&current.queuedConnect==null&&current.allocations==0,"profile rejection leaves current intact: "+profile);
       }
+      PluginCall expired=new PluginCall("expired");expired.deviceId="expired";current.requestConnect(expired);
+      check(expired.rejects==1&&current.gatt==live&&live.closes==0&&live.disconnects==0&&current.queuedConnect==null&&current.allocations==0,"expired device leaves current intact");
       NativeGattRecoveryTest x=new NativeGattRecoveryTest();BluetoothGatt old=x.gatt;x.disconnectRequested(new PluginCall("old-epoch"));PluginCall expires=new PluginCall("expires");x.requestConnect(expires);x.found.clear();x.handleConnectionStateChange(old,0,0);check(expires.rejects==1&&x.allocations==0,"candidate validity rechecked at actual local cleanup");
     });
     scenario("platform-disconnect-close-exceptions-still-bounded",()->{

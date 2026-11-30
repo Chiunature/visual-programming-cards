@@ -10,18 +10,13 @@ const group=(id,trigger,items=[{uid:id+'-wait',id:'wait-time',params:{duration:1
 const current=page=>page.evaluate(()=>CardEditor.getWorkspace());
 const idle=page=>page.waitForFunction(()=>window.CardEditor&&window.CardCanvas&&!window.CardPageTransition?.busy);
 async function load(page,value){await page.evaluate(value=>CardEditor.setWorkspace(value),value);}
-async function run(browser,url,viewport,modelId='xiaobai'){
+async function run(browser,url,viewport){
   const context=await browser.newContext({viewport:{width:viewport.width,height:viewport.height},hasTouch:true,reducedMotion:'reduce'});
-  await context.addInitScript(model=>localStorage.setItem('cardDefaultModelV1',model),modelId);
   const page=await context.newPage(),errors=[],cases=[];page.on('pageerror',e=>errors.push(e.message));
   try{
     await page.goto(url+'#home');await idle(page);await page.locator('#newProject').click();await idle(page);
+    assert.equal(await page.evaluate(()=>CardModelSession.current.id),'xiaobai');
     const ids=await page.locator('#palette > [data-card-id]').evaluateAll(els=>els.map(el=>el.dataset.cardId));
-    if(modelId!=='xiaobai'){
-      assert.equal(ids.includes('__message_start__'),false);assert.equal(ids.includes('send-message'),false);
-      assert.equal(await page.locator('#chain .head-param-trigger').count(),0);
-      return{modelId,viewport:viewport.name,cases:['model-isolation'],pass:true};
-    }
     assert.deepEqual(ids.slice(0,2),['__start__','__message_start__']);assert.equal(ids.filter(id=>id==='__message_start__').length,1);
     assert.equal(await page.locator('#palette [data-card-id="send-message"]').getAttribute('data-palette-category'),'logic');cases.push('single-message-palette-entry-and-logic-send');
     assert.equal(await page.locator('#palette [data-card-id="__start__"] .param-bubble').count(),0);
@@ -57,7 +52,7 @@ async function run(browser,url,viewport,modelId='xiaobai'){
     assert.equal(await dialog.locator('.message-option').count(),6);
     assert.equal(await dialog.locator('[data-trigger-type], .head-trigger-types').count(),0,'message heads must offer colors only');
     const options=await dialog.locator('.message-option').evaluateAll(els=>els.map(el=>({message:Number(el.dataset.message),label:el.getAttribute('aria-label')})));
-    assert.deepEqual(options.map(o=>o.message),[1,2,3,4,5,6]);assert.deepEqual(options.map(o=>o.label),['红色消息 1','橙色消息 2','黄色消息 3','绿色消息 4','蓝色消息 5','紫色消息 6']);
+    assert.deepEqual(options.map(o=>o.message),[1,2,3,4,5,6]);assert.deepEqual(options.map(o=>o.label),['红色消息 1','棕色消息 2','黄色消息 3','绿色消息 4','蓝色消息 5','粉色消息 6']);
     await dialog.locator('[data-message="6"]').click();assert.deepEqual((await current(page)).groups[0].trigger,{type:'message',message:6});
     await page.evaluate(()=>CardEditor.undo());assert.equal((await current(page)).groups[0].trigger.message,1);
     await page.evaluate(()=>CardEditor.redo());assert.equal((await current(page)).groups[0].trigger.message,6);cases.push('six-colors-head-edit-one-undo-redo');
@@ -68,7 +63,7 @@ async function run(browser,url,viewport,modelId='xiaobai'){
     await page.locator('#tab-logic').click();await page.locator('#palette [data-card-id="send-message"]').click();
     await page.locator('#chain [data-card-id="send-message"] > .param-bubble').click();
     await dialog.locator('[data-message="5"]').click();doc=await current(page);
-    assert.equal(doc.groups[0].items.at(-1).params.message,5);assert.match(await page.locator('#chain [data-card-id="send-message"] > .param-bubble').textContent(),/蓝色5/);
+    assert.equal(doc.groups[0].items.at(-1).params.message,5);assert.match(await page.locator('#chain [data-card-id="send-message"] > .card-icon img').getAttribute('src'),/message-closed-blue\.svg$/);
     cases.push('send-message-color-parameter');
     const snapshot=await page.evaluate(()=>CardEditor.getRunSnapshot({groupId:'message'}));assert.equal(snapshot.manualGroupId,'message');assert.equal(snapshot.groups.length,1);assert.deepEqual(snapshot.groups[0].trigger,{type:'message',message:6});
     assert.match(await page.evaluate(()=>{try{CardEditor.getRunSnapshot();return''}catch(e){return e.message}}),/普通开始头/);cases.push('manual-single-group-and-global-normal-required');
@@ -84,15 +79,13 @@ async function run(browser,url,viewport,modelId='xiaobai'){
     const project=page.getByRole('button',{name:'打开：消息积木回归',exact:true});
     assert.equal(await project.locator('.home-preview-chain .start').count(),2);
     const miniature=project.locator('.home-preview-chain .message-start');assert.equal(await miniature.count(),1);
-    assert.match(await miniature.locator('img').getAttribute('src'),/message-envelope\.svg/);
-    const thumbnailColor=await miniature.evaluate(el=>getComputedStyle(el).getPropertyValue('--block-color').trim());
-    assert.equal(thumbnailColor,await page.evaluate(()=>CardModelSession.current.messageColors[2].color));
+    assert.match(await miniature.locator('img').getAttribute('src'),/message-open-yellow\.svg$/);
     await page.screenshot({path:path.join(out,`message-heads-separate-${viewport.name}-home.png`)});
     await project.locator('..').locator('.home-menu > summary').click();
     await project.locator('..').getByRole('button',{name:'复制',exact:true}).click();
     const copy=page.getByRole('button',{name:'打开：消息积木回归 副本',exact:true});
     assert.equal(await copy.locator('.home-preview-chain .message-start').count(),1);
-    assert.equal(await copy.locator('.home-preview-chain .message-start').evaluate(el=>getComputedStyle(el).getPropertyValue('--block-color').trim()),thumbnailColor);
+    assert.match(await copy.locator('.home-preview-chain .message-start img').getAttribute('src'),/message-open-yellow\.svg$/);
     await copy.click();await idle(page);assert.deepEqual(await current(page),stored);
     assert.equal(await page.locator('#chain .free-canvas-start:not(.message-start) .param-bubble').count(),0);
     assert.deepEqual((await current(page)).groups.find(g=>g.id==='message').trigger,{type:'message',message:3});
@@ -124,7 +117,7 @@ async function run(browser,url,viewport,modelId='xiaobai'){
     const four=Array.from({length:4},(_,i)=>({...group('limit'+i),x:50+i*150}));await load(page,state(four));
     assert.equal(await page.evaluate(()=>CardCanvas.add('__message_start__')),false);assert.equal((await current(page)).groups.length,4);
     await load(page,state([...four,group('fifth')]));assert.match(await page.evaluate(()=>{try{CardEditor.getRunSnapshot({groupId:'limit0'});return''}catch(e){return e.message}}),/4 个开始头/);cases.push('four-head-limit-cannot-be-bypassed');
-    assert.deepEqual(errors,[]);return{modelId,viewport:viewport.name,cases,pass:true,copyCoverage:'Existing home project menu Copy path verified; no new canvas duplicate feature.'};
+    assert.deepEqual(errors,[]);return{modelId:'xiaobai',viewport:viewport.name,cases,pass:true,copyCoverage:'Existing home project menu Copy path verified; no new canvas duplicate feature.'};
   }finally{await context.close();}
 }
-(async()=>{fs.mkdirSync(out,{recursive:true});const server=await staticServer(),browser=await chromium.launch({channel:'msedge',headless:true});try{const results=[];for(const v of viewports)results.push(await run(browser,server.url,v));for(const id of ['spark-ai','lbs2206','tc01','receiver2226'])results.push(await run(browser,server.url,viewports[0],id));console.log(JSON.stringify({pass:true,contexts:results.length,cases:results.reduce((n,r)=>n+r.cases.length,0),results},null,2));}finally{await browser.close();await server.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{fs.mkdirSync(out,{recursive:true});const server=await staticServer(),browser=await chromium.launch({channel:'msedge',headless:true});try{const results=[];for(const v of viewports)results.push(await run(browser,server.url,v));console.log(JSON.stringify({pass:true,contexts:results.length,cases:results.reduce((n,r)=>n+r.cases.length,0),results},null,2));}finally{await browser.close();await server.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

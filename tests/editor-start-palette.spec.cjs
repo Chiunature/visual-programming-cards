@@ -7,7 +7,6 @@ const path = require('node:path');
 const http = require('node:http');
 const {chromium} = require('playwright');
 const root = path.resolve(__dirname, '..');
-const models = ['xiaobai', 'spark-ai', 'lbs2206', 'tc01', 'receiver2226'];
 const viewports = [{name:'phone',width:844,height:390},{name:'tablet',width:1280,height:800}];
 const artifacts = path.join(root, 'artifacts');
 const types = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml',
@@ -47,10 +46,10 @@ async function tab(page,id) {
   }, id);
 }
 
-async function checkModel(browser,base,viewport,modelId) {
+async function checkModel(browser,base,viewport) {
+  const modelId='xiaobai';
   const context = await browser.newContext({viewport:{width:viewport.width,height:viewport.height},
     hasTouch:true,reducedMotion:viewport.reducedMotion||'reduce'});
-  await context.addInitScript(model => localStorage.setItem('cardDefaultModelV1', model), modelId);
   const page = await context.newPage(), errors = [], results = [];
   page.on('pageerror', e => errors.push(e.message));
   try {
@@ -81,7 +80,7 @@ async function checkModel(browser,base,viewport,modelId) {
       groups:Object.fromEntries(Object.entries(CardModelSession.current.catalog).map(([id,g])=>
         [id,{label:g.label||id,ids:g.cards.map(c=>c.id)}]))}));
     const expectedTabs = Object.keys(catalog.groups);
-    const expectedPalette = ['__start__',...(modelId === 'xiaobai' ? ['__message_start__'] : []),...expectedTabs.flatMap(id => catalog.groups[id].ids)];
+    const expectedPalette = ['__start__','__message_start__',...expectedTabs.flatMap(id => catalog.groups[id].ids)];
     const initialPalette = await paletteIds(page);
     assert.equal(initialPalette[0],'__start__',`${modelId}: start must be the leftmost palette entry`);
     assert.equal(initialPalette.filter(id=>id==='__start__').length,1,`${modelId}: palette must have exactly one start entry`);
@@ -123,9 +122,7 @@ async function checkModel(browser,base,viewport,modelId) {
     assert.equal(await firstPaletteNode.evaluate(el=>el.isConnected),true);
     results.push({case:'manual-horizontal-browse-syncs-tabs-without-adding',pass:true});
     await tab(page,'logic');
-    if(modelId==='xiaobai') {
-      await capture(page,`editor-continuous-palette-${viewport.name}-logic.png`);
-    }
+    await capture(page,`editor-continuous-palette-${viewport.name}-logic.png`);
     // One real click verifies that palette reorganization still appends to the
     // selected default group; broader storage/undo cases live in canvas tests.
     const scrollBeforeAdd=await page.locator('#palette').evaluate(el=>el.scrollLeft);
@@ -155,47 +152,45 @@ async function checkModel(browser,base,viewport,modelId) {
       assert.equal(await panel.locator(':scope > .param-option-row').count(),card.keys.length);
       assert.ok(await panel.locator(':scope > .param-option-row').evaluateAll(nodes=>nodes.every(n=>parseFloat(getComputedStyle(n).borderTopWidth)===0)),'power editor retained a separator');
       assert.equal(await panel.locator('.power-option').count(),card.values.length);
-      if(modelId==='xiaobai'&&card.id==='motor-power')await capture(page,`editor-continuous-palette-${viewport.name}-power.png`);
+      if(card.id==='motor-power')await capture(page,`editor-continuous-palette-${viewport.name}-power.png`);
       await panel.locator('.power-option').last().click();
       assert.equal((await workspace(page)).groups[0].items[0].params.power,card.values[card.values.length-1]);
       await page.evaluate(()=>document.getElementById('paramEditor').hidden=true);
       results.push({case:card.id+'-compact-options-preserve-values',pass:true});
     }
 
-    if(modelId==='xiaobai') {
-      await tab(page,'dynamic');
-      const dynamic = await page.evaluate(() => {
-        const cards=CardModelSession.current.catalog.dynamic.cards;
-        const items=cards.map(card=>({uid:'outline-'+card.id,id:card.id,
-          params:Object.fromEntries(Object.entries(card.paramsSchema||{}).map(([key,schema])=>
-            [key,JSON.parse(JSON.stringify(schema.default??null))]))}));
-        CardEditor.setWorkspace({schemaVersion:2,kind:'free-canvas',groups:[{
-          id:'outline-group',startId:'outline-start',x:45,y:125,items}],
-          viewport:{x:0,y:0,scale:1},selectedGroupId:'outline-group'});
-        return cards.map(c=>c.id);
-      });
-      const outlines = await page.evaluate(ids => ids.map(id => {
-        const el=CardEditor.findBlockByUid('outline-'+id),p=el.querySelector(':scope > .block-outline > path');
-        const style=getComputedStyle(p),bubble=el.querySelector(':scope > .param-bubble');
-        const b=bubble&&getComputedStyle(bubble);
-        return {id,stroke:style.stroke,width:style.strokeWidth,bubble:b&&{color:b.borderTopColor,width:b.borderTopWidth,style:b.borderTopStyle}};
-      }),dynamic);
-      assert.equal(outlines.length,dynamic.length);
-      for(const outline of outlines) {
-        assert.equal(outline.stroke,'rgb(92, 42, 181)',outline.id+' body border color');
-        assert.equal(outline.width,outlines[0].width,outline.id+' body border width');
-        if(outline.bubble)assert.deepEqual(outline.bubble,outlines.find(o=>o.bubble).bubble,outline.id+' parameter border');
-      }
-      const svg = await page.evaluate(async()=>{
-        const image=CardEditor.findBlockByUid('outline-self-learned-wait').querySelector('.card-icon img');
-        const response=await fetch(image.src);if(!response.ok)throw Error('self-learned SVG did not load');
-        const doc=new DOMParser().parseFromString(await response.text(),'image/svg+xml');
-        return {src:image.getAttribute('src'),stroke:doc.querySelector('g')?.getAttribute('stroke'),width:doc.querySelector('g')?.getAttribute('stroke-width')};
-      });
-      assert.equal(svg.width,'20');assert.equal(svg.stroke,'#691ff0');
-      results.push({case:'all-dynamic-body-and-parameter-borders-match',pass:true,outlines,svg});
-      await capture(page,`editor-continuous-palette-${viewport.name}-dynamic.png`);
+    await tab(page,'dynamic');
+    const dynamic = await page.evaluate(() => {
+      const cards=CardModelSession.current.catalog.dynamic.cards;
+      const items=cards.map(card=>({uid:'outline-'+card.id,id:card.id,
+        params:Object.fromEntries(Object.entries(card.paramsSchema||{}).map(([key,schema])=>
+          [key,JSON.parse(JSON.stringify(schema.default??null))]))}));
+      CardEditor.setWorkspace({schemaVersion:2,kind:'free-canvas',groups:[{
+        id:'outline-group',startId:'outline-start',x:45,y:125,items}],
+        viewport:{x:0,y:0,scale:1},selectedGroupId:'outline-group'});
+      return cards.map(c=>c.id);
+    });
+    const outlines = await page.evaluate(ids => ids.map(id => {
+      const el=CardEditor.findBlockByUid('outline-'+id),p=el.querySelector(':scope > .block-outline > path');
+      const style=getComputedStyle(p),bubble=el.querySelector(':scope > .param-bubble');
+      const b=bubble&&getComputedStyle(bubble);
+      return {id,stroke:style.stroke,width:style.strokeWidth,bubble:b&&{color:b.borderTopColor,width:b.borderTopWidth,style:b.borderTopStyle}};
+    }),dynamic);
+    assert.equal(outlines.length,dynamic.length);
+    for(const outline of outlines) {
+      assert.equal(outline.stroke,'rgb(92, 42, 181)',outline.id+' body border color');
+      assert.equal(outline.width,outlines[0].width,outline.id+' body border width');
+      if(outline.bubble)assert.deepEqual(outline.bubble,outlines.find(o=>o.bubble).bubble,outline.id+' parameter border');
     }
+    const svg = await page.evaluate(async()=>{
+      const image=CardEditor.findBlockByUid('outline-self-learned-wait').querySelector('.card-icon img');
+      const response=await fetch(image.src);if(!response.ok)throw Error('self-learned SVG did not load');
+      const doc=new DOMParser().parseFromString(await response.text(),'image/svg+xml');
+      return {src:image.getAttribute('src'),purplePaths:doc.querySelectorAll('path[fill="#691ff0"]').length};
+    });
+    assert.match(svg.src,/speech-wait\.svg$/);assert.ok(svg.purplePaths>0);
+    results.push({case:'all-dynamic-body-and-parameter-borders-match',pass:true,outlines,svg});
+    await capture(page,`editor-continuous-palette-${viewport.name}-dynamic.png`);
     assert.deepEqual(errors,[],`${modelId}: uncaught browser errors`);
     return {modelId,viewport:{width:viewport.width,height:viewport.height},pass:true,results};
   } finally { await context.close(); }
@@ -208,9 +203,9 @@ async function main() {
   try {
     browser=await chromium.launch({channel:process.env.CARD_TEST_BROWSER_CHANNEL||'msedge',headless:true});
     const results=[];
-    for(const viewport of viewports)for(const modelId of models)
-      results.push(await checkModel(browser,process.env.CARD_TEST_URL||server.url,viewport,modelId));
-    const report={pass:true,scope:'Real headless browser, separate context/storage per model and viewport; no hardware',
+    for(const viewport of viewports)
+      results.push(await checkModel(browser,process.env.CARD_TEST_URL||server.url,viewport));
+    const report={pass:true,scope:'Real headless browser, separate context and storage per viewport; no hardware',
       contexts:results.length,cases:results.reduce((n,r)=>n+r.results.length,0),results,
       screenshots:viewports.flatMap(v=>['logic','power','dynamic'].map(scene=>path.join(artifacts,`editor-continuous-palette-${v.name}-${scene}.png`)))};
     console.log('PASS '+JSON.stringify(report,null,2));

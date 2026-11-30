@@ -11,7 +11,6 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(SparkBlePlugin.class);
-        registerPlugin(CardCompilerPlugin.class);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         super.onCreate(savedInstanceState);
         // Keep inspector access in debug APKs only, even on developer-enabled devices.

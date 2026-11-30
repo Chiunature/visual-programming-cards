@@ -44,26 +44,15 @@ const BASE='http://127.0.0.1:4173/dist/';
   await page.locator('.bt-help').click();await page.locator('.bt-help-settings').click();assert.equal(await page.locator('.bt-settings-dialog').evaluate(e=>e.open),true);
   await page.evaluate(()=>location.hash='home');await page.waitForFunction(()=>!document.querySelector('.bt-settings-dialog').open);
   assert.deepEqual(errors,[]);await context.close();
+  // The browser preview uses real Xiaobai artwork and an empty device list.
   {
-   const c=await browser.newContext({viewport:{width:844,height:390}});await c.addInitScript(mock);await c.addInitScript(require('./mock-lbs2206.cjs'));
-   await c.addInitScript(()=>localStorage.setItem('cardDefaultModelV1','lbs2206'));
+   const c=await browser.newContext({viewport:{width:844,height:390}});
    const p=await c.newPage();await p.goto(BASE+'#bluetooth');await p.waitForFunction(()=>window.CardBluetooth);
-   await p.evaluate(()=>{mockBle.devices=[{deviceId:'LBS',name:'K_motor',rssi:-40}];mockBle.connectionDelay=700;});
-   await p.locator('.lbs-scan').click();await p.locator('[data-device-id=LBS] .bt-connect').click();
-   await p.locator('.lbs-disconnect').click();await p.waitForTimeout(800);
-   assert.equal(await p.evaluate(()=>CardBluetooth.connected),false,'LBS pending cancel ignores late success');
-   assert.equal(await p.locator('.bt-current').isVisible(),false);assert.equal(await p.locator('.bt-diagnostics').count(),0);
+   assert.equal(await p.locator('.bt-browser-preview .bt-search').isDisabled(),true);
+   assert.equal(await p.locator('.bt-list .bt-device').count(),0);
+   assert.ok(await p.locator('.bt-product-art img').evaluate(e=>e.complete&&e.naturalWidth>0));
    await c.close();
   }
-  // All browser previews use real model artwork and an honest empty state; no simulated devices ship.
-  for(const model of ['xiaobai','lbs2206','spark-ai','tc01','receiver2226']){
-   const c=await browser.newContext({viewport:{width:844,height:390}});await c.addInitScript(id=>localStorage.setItem('cardDefaultModelV1',id),model);
-   const p=await c.newPage();await p.goto(BASE+'#bluetooth');await p.waitForFunction(()=>window.CardBluetooth);
-   assert.equal(await p.locator('.bt-browser-preview .bt-search').isDisabled(),true,model);
-   assert.equal(await p.locator('.bt-list .bt-device').count(),0,model);
-   assert.ok(await p.locator('.bt-product-art img').evaluate(e=>e.complete&&e.naturalWidth>0),model+' artwork');
-   await c.close();
-  }
-  console.log('PASS Bluetooth landscape: four viewport sizes, scroll containment, model images, scan/stop, rename, connect/cancel/late results, disconnect/default, settings/help and browser preview.');
+  console.log('PASS Bluetooth landscape: four viewport sizes, scroll containment, Xiaobai artwork, scan/stop, rename, connect/cancel/late results, disconnect/default, settings/help and browser preview.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -23,7 +23,8 @@ android {
         }
     }
     buildFeatures { buildConfig true }
-    sourceSets { main { jniLibs.srcDirs = ['src/main/jniLibs'] } }
+    // Exclude locally generated compiler libraries left by older builds.
+    sourceSets { main { jniLibs.srcDirs = [] } }
 }
 
 repositories {

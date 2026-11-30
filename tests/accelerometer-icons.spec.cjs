@@ -139,15 +139,6 @@ async function exercise(browser,base,viewport,modelId='xiaobai') {
   try {
     await page.goto(base+'#home');await idle(page);await page.locator('#newProject').tap();await idle(page);
     assert.equal(await page.evaluate(()=>CardModelSession.current.id),modelId);
-    if(modelId!=='xiaobai') {
-      assert.equal(await page.locator('#palette [data-card-id="tilt-wait"],#palette [data-card-id="motion-wait"]').count(),0);
-      assert.equal(await page.evaluate(()=>Boolean(CardModelSession.current.artworkByCard?.['tilt-wait']||CardModelSession.current.artworkByCard?.['motion-wait'])),false);
-      await comboRegression(page,modelId,cases);
-      assert.equal(requested.size,0,'other models must not request Xiaobai accelerometer artwork');
-      assert.deepEqual(errors,[]);assert.deepEqual(badAssets,[]);
-      cases.push({case:'other-model-catalog-artwork-and-request-isolation'});
-      return {modelId,viewport:viewport.name,pass:true,cases};
-    }
     for(const spec of specs) {
       const palette=page.locator(`#palette > [data-card-id="${spec.id}"]`);
       await art(image(palette),expectedArt(spec.id,spec.default),spec.id+' palette default');
@@ -215,7 +206,6 @@ async function main() {
     browser=await chromium.launch({channel:'msedge',headless:true});
     const results=[];
     for(const viewport of viewports)results.push(await exercise(browser,server.url,viewport));
-    for(const model of ['spark-ai','lbs2206','tc01','receiver2226'])results.push(await exercise(browser,server.url,viewports[0],model));
     const report={pass:true,input:'Real browser tap + CDP touch drag',root,out,contexts:results.length,cases:results.reduce((sum,result)=>sum+result.cases.length,0),results};
     fs.writeFileSync(path.join(out,'accelerometer-icons-results.json'),JSON.stringify(report,null,2)+'\n');
     console.log(JSON.stringify(report,null,2));

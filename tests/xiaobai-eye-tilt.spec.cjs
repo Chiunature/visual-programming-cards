@@ -89,9 +89,6 @@ async function xiaobaiTouch(browser,base,viewport){
       assert.deepEqual(await page.locator(`${gridSelector(key)} .matrix-cell:disabled`).evaluateAll(nodes=>nodes.map(node=>Number(node.dataset.matrixIndex))),corners);
     }
     assert.deepEqual(await eyeState(page),{leftPattern:Array(64).fill(0),rightPattern:Array(64).fill(0)},'a newly added eye block leaves both eyes blank');
-    const isolation=await page.evaluate(()=>CardModels.list().map(model=>({id:model.id,extra:Object.values(model.catalog).flatMap(group=>group.cards).filter(card=>['tilt-wait','eye-matrix'].includes(card.id)).map(card=>card.id)})));
-    assert.deepEqual(isolation.find(model=>model.id==='xiaobai').extra,['tilt-wait','eye-matrix']);
-    assert.ok(isolation.filter(model=>model.id!=='xiaobai').every(model=>model.extra.length===0),'new blocks belong only to Xiaobai');
     await checkFits(page,viewport);
     // Imported/on-wire-like arrays must never light physically missing corners.
     const normalized=await page.evaluate(()=>normalizeParamValue(cardById['eye-matrix'].paramsSchema.leftPattern,Array(64).fill(1)));
@@ -145,29 +142,12 @@ async function xiaobaiTouch(browser,base,viewport){
     assert.deepEqual(errors,[]);
   }finally{await context.close();}
 }
-async function sparkRegression(browser,base){
-  const context=await browser.newContext({viewport:{width:844,height:390},hasTouch:true});
-  await context.addInitScript(()=>localStorage.setItem('cardDefaultModelV1','spark-ai'));
-  const page=await context.newPage();
-  try{
-    await page.goto(base+'/#editor');await idle(page);
-    await page.locator('#tab-light').tap();await page.locator('#palette [data-card-id="matrix-display"]').tap();
-    await page.locator('#chain .matrix-param-trigger').tap();
-    assert.equal(await page.locator('#paramEditor .matrix-cell').count(),25);
-    assert.equal(await page.locator('#paramEditor .matrix-cell:disabled').count(),0);
-    const before=await page.evaluate(()=>program[0].params.pattern.slice());
-    await page.locator('#paramEditor .matrix-cell').first().tap();
-    const after=await page.evaluate(()=>program[0].params.pattern.slice());
-    assert.equal(after.length,25);assert.equal(after[0],before[0]?0:1);assert.deepEqual(after.slice(1),before.slice(1));
-  }finally{await context.close();}
-}
 (async()=>{
   protocolGuard();await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base=`http://127.0.0.1:${server.address().port}`;
   const browser=await chromium.launch({channel:'msedge',headless:true});
   try{
     for(const viewport of [{width:844,height:390},{width:568,height:280}])await xiaobaiTouch(browser,base,viewport);
-    await sparkRegression(browser,base);
-    console.log('PASS Xiaobai tilt choices, independent 8x8 eyes, absent corners, touch strokes, one-stroke undo, save/reload, phone fit, Spark 5x5 and pre-send protocol guard.');
+    console.log('PASS Xiaobai tilt choices, independent 8x8 eyes, absent corners, touch strokes, one-stroke undo, save/reload, phone fit and pre-send protocol guard.');
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>server.close());

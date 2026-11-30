@@ -32,8 +32,6 @@ window.createXiaobaiBluetooth = ({model=CardModels.get('xiaobai')}={}) => {
     constructor(connectionId,properties){this.connectionId=connectionId;this.properties=properties;this.receive=null;}
     async start(receive){this.receive=receive;await native.subscribe({connectionId:this.connectionId});}
     write(bytes){return native.write({connectionId:this.connectionId,data:btoa(String.fromCharCode(...bytes))});}
-    prepareUpload(bytes){return native.prepareUpload({connectionId:this.connectionId,bytes,slot:0,run:true});}
-    finishUpload(){return native.finishUpload({connectionId:this.connectionId});}
     useFallbackWrite(){return native.useFallbackWrite({connectionId:this.connectionId});}
     close(){this.receive=null;}
     disconnect(){return native.disconnect({connectionId:this.connectionId}).catch(error=>trace('断开失败',null,error.message));}
@@ -723,7 +721,7 @@ window.createXiaobaiBluetooth = ({model=CardModels.get('xiaobai')}={}) => {
         if(!window.XiaobaiMultiProgram?.releaseAllows(window.XiaobaiFirmwareBundle?.METADATA,firmware))throw new Error('多组执行尚未与签名主控固件匹配，当前只支持单组运行。');
         return new XiaobaiMultiProtocol.SessionClient(target,{...options,crypto:window.crypto});
       }}:null,
-      ensureFirmware:options=>firmware?firmware.ensureReady(options):Promise.resolve(true),setMotors:(left,right,shouldWrite=()=>true)=>{if(!guard())return Promise.reject(new Error('连接已取消。'));return target.setMotors(left,right,()=>guard()&&shouldWrite());},stopNeedsConfirmation:Boolean(target.stopNeedsConfirmation),uploadProgram:(bytes,options)=>{if(!guard())throw new Error('连接已取消。');return target.uploadProgram(bytes,options);},send(bytes,shouldWrite=()=>true){if(!guard())return Promise.reject(new Error('蓝牙连接已断开，请重新连接。'));if(firmware&&!firmware.snapshot().ready&&bytes[4]===0xc2&&bytes[6]>5&&![protocol.OP.MOTOR_STOP,protocol.OP.MOVE_STOP].includes(bytes[6]))return Promise.reject(new Error('请先完成主控固件核对。'));return target.send(bytes,()=>guard()&&shouldWrite());},
+      ensureFirmware:options=>firmware?firmware.ensureReady(options):Promise.resolve(true),setMotors:(left,right,shouldWrite=()=>true)=>{if(!guard())return Promise.reject(new Error('连接已取消。'));return target.setMotors(left,right,()=>guard()&&shouldWrite());},stopNeedsConfirmation:Boolean(target.stopNeedsConfirmation),send(bytes,shouldWrite=()=>true){if(!guard())return Promise.reject(new Error('蓝牙连接已断开，请重新连接。'));if(firmware&&!firmware.snapshot().ready&&bytes[4]===0xc2&&bytes[6]>5&&![protocol.OP.MOTOR_STOP,protocol.OP.MOVE_STOP].includes(bytes[6]))return Promise.reject(new Error('请先完成主控固件核对。'));return target.send(bytes,()=>guard()&&shouldWrite());},
       enterProgram:()=>{if(!guard())throw new Error('蓝牙连接已断开。');return enterProgram();},
       enterRemote:()=>{if(!guard())throw new Error('蓝牙连接已断开。');return enterRemote();},
       ...(typeof target.readTilt==='function'?{readTilt:()=>{if(!guard())throw new Error('连接已取消。');return target.readTilt();}}:{}),

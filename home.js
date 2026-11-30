@@ -1,6 +1,6 @@
 (() => {
-  let model = CardModelSession.current;
-  let store = DeviceModels.createStore(localStorage, model.id);
+  const model = CardModelSession.current;
+  let store;
   const clone = value => JSON.parse(JSON.stringify(value));
   let projects = [], activeId = null, view = "files", storageReadable = true;
   // Built-in programs are an editor session, never a row in the user's project store.
@@ -29,9 +29,9 @@
   const modelExamples = () => (model.examples || []).map(example => ({...example,items:example.items.map(exampleItem)}));
   const home = document.createElement("section");
   home.className = "home-screen";
-  home.setAttribute("aria-label", "Drluck CodeLab主页");
+  home.setAttribute("aria-label", "小白编程主页");
   home.innerHTML = `<nav class="home-sidebar" aria-label="主页导航">
-    <button class="home-nav" data-view="files" role="tab"><img src="assets/home-icon-file.png" alt=""><span>我的作品</span></button>
+    <div class="home-product"><img src="${model.image}" alt=""><strong>${model.name}</strong></div>
     <span class="home-local">保存在此设备</span>
   </nav><main class="home-main">
     <section class="home-start" aria-labelledby="homeStartTitle">
@@ -83,7 +83,6 @@
     <p class="home-error" role="alert" hidden></p>
   </main>`;
   document.body.prepend(home);
-  const animatedHomeArt=home.querySelector('.home-demo-robot').innerHTML;
   const dialog = document.createElement("dialog");
   dialog.className = "home-dialog";
   dialog.innerHTML = `<form><h2 id="projectDialogTitle"></h2><input aria-label="作品名称" maxlength="40" required><p hidden></p><div class="home-dialog-actions"><button type="button">取消</button><button type="submit">确定</button></div></form>`;
@@ -110,7 +109,7 @@
     if (!deletion) { input.focus(); input.select(); }
   }
   function persist() {
-    if (!storageReadable || window.cardMigrationError) return false;
+    if (!storageReadable) return false;
     try { store.write(projects); return true; }
     catch {
       setStatus("保存失败：设备存储空间不足或不可用");
@@ -120,9 +119,21 @@
     }
   }
   function readProjects() {
-    projects = []; activeId = null;storageReadable = true;
-    try {projects=store.read();activeId=store.getActive();}
-    catch (error) {storageReadable = false;setStatus(error.message);home.querySelector('.home-error').hidden=false;home.querySelector('.home-error').textContent=error.message;}
+    const warning = home.querySelector('.home-error');
+    try {
+      store = DeviceModels.createStore(localStorage, model.id);
+      projects = store.read();
+      activeId = store.getActive();
+      if (window.cardMigrationError) {
+        warning.textContent = '旧版小白作品迁移未完成，原数据已保留。';
+        warning.hidden = false;
+      }
+    } catch (error) {
+      storageReadable = false;
+      setStatus(error.message);
+      warning.textContent = error.message;
+      warning.hidden = false;
+    }
   }
   readProjects();
   const isFreeCanvasState = state => state?.schemaVersion === 2 && state?.kind === 'free-canvas' && Array.isArray(state.groups);
@@ -195,9 +206,7 @@
       if (persist()) setStatus("作品已保存");
       return true;
     }
-    const owner = model.id;
     ask("保存作品", project.name, name => {
-      if (model.id !== owner) return;
       project.name = name;
       project.needsName = false;
       project.draft = false;
@@ -215,13 +224,7 @@
     get modelId() {return model.id;},
     get activeProjectId() {return companionSession?.projectId || (companionSession?.template ? null : workspaceProjectId);},
     get activeModelId() {return companionSession?.modelId || projects.find(p=>p.id===activeId)?.modelId;},
-    checkpoint() {if (!home.hidden || companionSession?.template) return;saveActive();if (!persist()) throw new Error('草稿保存失败，未切换设备。');},
-    useModel(next) {
-      companionVersion++;closeCompanion('model-change');
-      CardBuildings.close();dialog.close();model=next;store=DeviceModels.createStore(localStorage,model.id);readProjects();view='files';
-      renderNavigation();showHome();
-    },
-    refreshNavigation: () => renderNavigation(),
+    checkpoint() {if (!home.hidden || companionSession?.template) return;saveActive();if (!persist()) throw new Error('草稿保存失败。');},
     save: saveFromEditor,
     autosave: saveActive,
     load() {
@@ -268,7 +271,7 @@
     get current() { return companionDetail(); },
     async open(template) {
       if (!template || typeof template.id !== 'string' || !template.id || typeof template.name !== 'string' ||
-          template.modelId !== model.id || CardModelSession.switching ||
+          template.modelId !== model.id ||
           !(isFreeCanvasState(template.state) || Array.isArray(template.state) || Array.isArray(template.state?.program))) {
         throw new Error('配套程序无效或不属于当前设备型号。');
       }
@@ -429,9 +432,6 @@
     home.querySelector('.home-start').hidden = view === 'buildings';
     home.classList.toggle('building-library-open', view === 'buildings');
     home.querySelector('.building-books-intro').hidden = view !== 'buildings';
-    const art=home.querySelector('.home-demo-robot');
-    if(model.homeAnimation) art.innerHTML=animatedHomeArt;
-    else {const img=document.createElement('img');img.src=model.image;img.alt='';art.replaceChildren(img);}
     home.querySelectorAll(".home-nav").forEach(button=>button.setAttribute("aria-selected",String(button.dataset.view===view)));
     if(view==='buildings'){CardBuildings.render(home,model);return;}
     CardBuildings.cancel();
@@ -459,7 +459,7 @@
     }
     closeParamEditor();
     const reveal=()=>{home.hidden=false;document.body.classList.add("home-open");};
-    if(home.hidden&&location.hash!=="#bluetooth"&&!CardModelSession.switching)CardPageTransition.run(document.querySelector(".app"),home,reveal,()=>{},-1);else reveal();
+    if(home.hidden&&location.hash!=="#bluetooth")CardPageTransition.run(document.querySelector(".app"),home,reveal,()=>{},-1);else reveal();
     document.title="Drluck CodeLab";render();
     if (returning) {
       companionEvent('closed', {...companionDetail(returning), reason});
@@ -475,16 +475,14 @@
   };
   function renderNavigation() {
     const sidebar=home.querySelector('.home-sidebar');
-    sidebar.querySelectorAll('.home-nav,.home-remote-entry').forEach(button=>button.remove());
     for(const feature of [...model.features,{id:'buildings',label:'搭建图',icon:'assets/home-icon-build.png'}]) {
       const button=document.createElement('button');button.className='home-nav';button.dataset.view=feature.id;
       button.setAttribute('role','tab');button.type='button';
       const img=document.createElement('img');img.src=feature.icon;img.alt='';
       const label=document.createElement('span');label.textContent=feature.label;button.append(img,label);
-      button.onclick=()=>{companionVersion++;if(feature.open)feature.open();else if(feature.id==='remote')model.remote?.open();else {view=feature.id;render();}};
+      button.onclick=()=>{companionVersion++;if(feature.id==='remote')model.remote?.open();else {view=feature.id;render();}};
       sidebar.insertBefore(button,sidebar.querySelector('.home-local'));
     }
-    home.setAttribute('aria-label',model.name+'编程主页');
   }
   renderNavigation();
   document.getElementById("homeBtn").onclick = () => {saveActive();location.hash="home";showHome();};
@@ -497,7 +495,7 @@
     }
   });
   document.addEventListener('card-workspace-changed',()=>{
-    if (!home.hidden || CardModelSession.switching || CardModelSession.current.id!==model.id) return;
+    if (!home.hidden) return;
     saveActive();
   });
   window.addEventListener("beforeunload",()=>{if(home.hidden)saveActive();});

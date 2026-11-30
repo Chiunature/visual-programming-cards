@@ -114,7 +114,7 @@
     if(scope&&!scope.model.features.some(feature=>feature.id==='remote'))return;
     const config=scope?.model.remote;
     const physicalLayout=config?.layout==='physical-ten-key';
-    skin.activate(physicalLayout,scope?.model);
+    skin.activate(physicalLayout);
     const labels=config?.labels||{Y:'左正',A:'左反',X:'右正',B:'右反',L:'速度 +',R:'速度 −'};
     buttons.forEach(button=>{const label=labels[button.dataset.remoteKey];if(label){if(!physicalLayout)button.textContent=label;button.setAttribute('aria-label',label);}});
     dialog.querySelector('footer').textContent=config?.footer||'主机需处于遥控模式 · 左电机 Y/A · 右电机 X/B';

@@ -22,11 +22,10 @@ const {openBuildingBook,openBuilding,closeBuildingBook}=require('./building-help
  await p.evaluate(async()=>{await CardRemote.open();CardRemote.close();location.hash='home';});
  await p.locator('.home-screen').waitFor({state:'visible'});await idle();
  assert.equal(await p.locator('#remoteControl').isVisible(),false);
- // Popups are unchanged and do not start page transitions.
- await p.locator('.home-model-entry').click();assert.equal(await p.evaluate(()=>CardPageTransition.busy),false);await p.locator('.model-cancel').click();
+ // Home tabs and the book reader do not start page transitions.
  await p.getByRole('tab',{name:'搭建图',exact:true}).click();assert.equal(await p.evaluate(()=>CardPageTransition.busy),false);
  await openBuildingBook(p);assert.equal(await p.evaluate(()=>CardPageTransition.busy),false,'book opening uses its own animation');
- await openBuilding(p,/小白机器人/);
+ await openBuilding(p,'小白机器人');
  await p.waitForFunction(()=>document.querySelector('.building-viewer').open);
  assert.equal(await p.locator('#buildingBooksReader.page-transition-surface').count(),1,'the whole book reader exits when the viewer enters');
  assert.equal(await p.locator('.building-viewer.page-transition-surface').count(),1,'the whole viewer enters from the book');
@@ -34,7 +33,7 @@ const {openBuildingBook,openBuilding,closeBuildingBook}=require('./building-help
  await p.evaluate(()=>CardBuildings.back());await idle();assert.equal(await p.locator('.building-viewer').isVisible(),false);
  assert.equal(await p.locator('#buildingBooksReader').isVisible(),true,'quick back restores the book reader');
  assert.equal(await p.locator('.building-viewer iframe').getAttribute('src'),null,'quick back cancels late model loading');
- await openBuilding(p,/小白机器人/);await idle();
+ await openBuilding(p,'小白机器人');await idle();
  const f=p.frameLocator('.building-viewer iframe');await f.locator('body[data-ready=true]').waitFor({timeout:60000});await p.locator('.building-loading').waitFor({state:'hidden'});
  await p.frames().find(f=>f.url().includes('instructions.html')).evaluate(()=>parent.postMessage({source:'building-viewer',type:'close',visit:'retired'},location.origin));
  await p.waitForTimeout(50);assert.equal(await p.locator('.building-viewer').isVisible(),true,'old viewer message must not close a new visit');
@@ -49,5 +48,5 @@ const {openBuildingBook,openBuilding,closeBuildingBook}=require('./building-help
  assert.ok(bounds.every(b=>b.visibility==='visible'));assert.ok(bounds.some(b=>b.x<0));assert.ok(bounds.some(b=>b.x>0));
  await p.screenshot({path:'artifacts/page-transition-midpoint.png'});await p.evaluate(()=>CardPageTransition.settle());await idle();
  await p.emulateMedia({reducedMotion:'reduce'});await p.locator('#homeBtn').click();assert.equal(await p.evaluate(()=>CardPageTransition.busy),false);
- assert.deepEqual(errors,[]);console.log('PASS whole-page direction/timing, rapid enter/back, remote return targets, deferred model render/cancellation, unchanged popups/tabs, live-page composition, reduced motion.');
+ assert.deepEqual(errors,[]);console.log('PASS whole-page direction/timing, rapid enter/back, remote return targets, deferred model render/cancellation, popups/tabs, live-page composition, reduced motion.');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

@@ -163,7 +163,7 @@
   Object.entries(categories).forEach(([id,group])=>group.label=labels[id]);
   window.CardModels=DeviceModels.createRegistry();
   CardModels.register({
-    id:'xiaobai',homeAnimation:true,name:'小白',image:'assets/devices/xiaobai-product.webp',description:'让小白动起来，用积木控制电机、眼睛和语音。',
+    id:'xiaobai',name:'小白',image:'assets/devices/xiaobai-product.webp',description:'让小白动起来，用积木控制电机、眼睛和语音。',
     features:[
       {id:'files',label:'我的作品',icon:'assets/home-icon-file.png'},
       

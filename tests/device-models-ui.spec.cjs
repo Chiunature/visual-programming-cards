@@ -1,77 +1,163 @@
-const {chromium}=require('playwright');
-const assert=require('node:assert/strict');
-const mockAndroid=require('./mock-android.cjs');
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-// A test-only second model exercises extension points; never shipped in the app catalog.
-function fixture(){
- const original=CardModels.get('xiaobai');
- CardModels.register({id:'fixture',name:'测试夹具',image:original.image,description:'仅测试使用',
-  features:[original.features[0]],catalog:{logic:{label:'逻辑',color:'var(--logic)',cards:[{...original.catalog.logic.cards[0],paramsSchema:{duration:{label:'时间',type:'number',default:2,min:1,max:2,step:1}}}]}},
-  examples:[],bluetooth:{create:()=>({connected:false,remoteConnection:()=>({id:'fixture-connection',stopProgram:async()=>{}}),dispose:async()=>{window.fixtureDisposed=true;}})},
-  execution:{kind:'compiled',validate:p=>JSON.parse(JSON.stringify(p)),compile:()=>new Promise(r=>window.finishFixtureCompile=r),sendProgram:async()=>{window.fixtureSent=true;}}
- });
-}
-(async()=>{
- const browser=await chromium.launch({channel:'msedge',headless:true});
- try {
-  const page=await browser.newPage({viewport:{width:844,height:390},hasTouch:true});const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto('http://127.0.0.1:4173/');
-  assert.equal(await page.locator('.model-picker').isVisible(),true);assert.equal(await page.locator('.model-card').count(),5);assert.equal(await page.locator('[data-model-id=xiaobai] strong').textContent(),'小白');
-  await page.keyboard.press('Escape');assert.equal(await page.locator('.model-picker').isVisible(),true);
-  assert.equal(await page.locator('.model-cancel').isVisible(),false);
-  await page.screenshot({path:'artifacts/model-picker-preview.png'});
-  await page.locator('[data-model-id=xiaobai]').click();assert.equal(await page.locator('.home-screen').isVisible(),true);
-  await page.reload();assert.equal(await page.locator('.model-picker').isVisible(),false);
-  const navBounds=await page.locator('.home-nav').evaluateAll(nodes=>nodes.map(n=>{const b=n.getBoundingClientRect();return {top:b.top,bottom:b.bottom,height:b.height};}));
-  assert.ok(navBounds.every(b=>b.top>=0&&b.bottom<=390&&b.height>=44));
-  await page.locator('.home-model-entry').click();await page.locator('.model-cancel').click();assert.equal(await page.evaluate(()=>localStorage.getItem('cardDefaultModelV1')),'xiaobai');
-  await page.screenshot({path:'artifacts/model-home-preview.png'});
-  await page.evaluate(fixture);
-  await page.locator('#newProject').click();await page.locator('#saveBtn').click();assert.equal(await page.locator('.home-dialog').isVisible(),false);
-  await page.locator('#palette [data-card-id=motor-forward]').click();await page.locator('#homeBtn').click();
-  const old=await page.evaluate(()=>JSON.parse(localStorage.getItem('cardModel:xiaobai:projects:v1')));assert.equal(old.length,1);assert.equal(old[0].needsName,true);assert.equal(old[0].modelId,'xiaobai');
-  await page.locator('.home-model-entry').click();await page.locator('[data-model-id=fixture]').click();
-  assert.equal(await page.locator('.home-card').count(),0);assert.equal(await page.locator('.home-nav').count(),2);assert.equal(await page.locator('.home-model-entry strong').textContent(),'测试夹具');
-  await page.locator('#newProject').click();assert.equal(await page.locator('#palette [data-card-id]').count(),1);await page.locator('#palette [data-card-id=wait-time]').click();
-  assert.equal(await page.evaluate(()=>program[0].params.duration),2);
-  await page.locator('#runProgramBtn').click();await page.waitForFunction(()=>window.finishFixtureCompile);
-  await page.evaluate(()=>CardModelSession.select('xiaobai'));
-  const notice=await page.locator('#executionNotice').textContent();await page.evaluate(()=>finishFixtureCompile('late'));await sleep(50);
-  assert.equal(await page.evaluate(()=>Boolean(window.fixtureSent)),false);assert.equal(await page.locator('#executionNotice').textContent(),notice);
-  await page.locator('#resumeProject').click();assert.equal(await page.locator('#chain .program-block[data-card-id=motor-forward]').count(),1);
-  await page.locator('#saveBtn').click();assert.equal(await page.locator('.home-dialog').isVisible(),true);await page.locator('.home-dialog [type=button]').click();
-  await page.locator('#homeBtn').click();await page.locator('.home-model-entry').click();await page.locator('[data-model-id=fixture]').click();await page.locator('#resumeProject').click();assert.equal(await page.evaluate(()=>program[0].id),'wait-time');
-  assert.deepEqual(errors,[]);await page.close();
-  const migrated=await browser.newPage();await migrated.addInitScript(()=>{
-    if(localStorage.getItem('seeded'))return;localStorage.setItem('seeded','1');
-    localStorage.setItem('xiaobaiProjectsV1',JSON.stringify([{id:'old',name:'原来的作品',state:{program:[{id:'motor-forward',params:{port:'L/M1',duration:1}}],stagedGroups:[]}}]));
-    localStorage.setItem('xiaobaiActiveProjectV1','old');localStorage.setItem('xiaobaiDefaultDeviceV1','OLD-BLE');localStorage.setItem('xiaobaiDeviceNamesV1',JSON.stringify({'OLD-BLE':'教室小白'}));
-  });
-  await migrated.goto('http://127.0.0.1:4173/');await migrated.locator('[data-model-id=xiaobai]').click();assert.equal(await migrated.getByRole('button',{name:'打开：原来的作品',exact:true}).count(),1);
-  assert.equal(await migrated.evaluate(()=>XiaobaiDevicePreferences.create(localStorage,'xiaobai').getDefault()),'OLD-BLE');assert.equal(await migrated.evaluate(()=>XiaobaiDevicePreferences.create(localStorage).customName('OLD-BLE')),'教室小白');await migrated.close();
-  const context=await browser.newContext({viewport:{width:844,height:390}});await context.addInitScript(mockAndroid);await context.addInitScript(()=>{localStorage.setItem('cardDefaultModelV1','xiaobai');window.__XIAOBAI_BLE_TIMING={firstScanMs:60,defaultScanMs:100};});
-  const android=await context.newPage();const nativeErrors=[];android.on('pageerror',e=>nativeErrors.push(e.message));
-  await android.goto('http://127.0.0.1:4173/dist/#home');await android.evaluate(fixture);
-  await android.evaluate(()=>{mockBle.connectionDelay=700;mockBle.devices=[{name:'小白',deviceId:'LATE',rssi:-40}];});
-  await android.locator('#newProject').click();await android.waitForFunction(()=>mockBle.calls.some(c=>c.method==='connect'));
-  await android.evaluate(()=>CardModelSession.select('fixture'));await android.evaluate(()=>CardModelSession.select('xiaobai'));
-  await sleep(850);assert.equal(await android.evaluate(()=>CardBluetooth.connected),false);assert.equal(await android.evaluate(()=>CardBluetooth.defaultDeviceId),'');
-  assert.equal(await android.locator('.home-model-entry strong').textContent(),'小白');
-  await android.evaluate(()=>{mockBle.emit('scanResult',{scanId:'retired-scan',deviceId:'GHOST',name:'旧设备',rssi:-10});});
-  assert.equal(await android.locator('[data-device-id=GHOST]').count(),0);
-  await android.evaluate(()=>{mockBle.connectionDelay=10;mockBle.devices=[{name:'小白',deviceId:'LIVE',rssi:-40}];location.hash='editor';});
-  await android.waitForFunction(()=>CardBluetooth.connected&&!CardPageTransition.busy);
-  await android.evaluate(()=>{program=[{id:'combo-continuous',params:{direction:'advance'}},{id:'wait-time',params:{duration:30}}];renderProgram();commitHistory();document.getElementById('runProgramBtn').click();});
-  await android.waitForFunction(()=>mockBle.calls.some(c=>c.method==='write'&&atob(c.data).charCodeAt(6)===0x21));
-  const liveId=await android.evaluate(()=>CardBluetooth.remoteConnection().id);
-  await android.evaluate(()=>CardModelSession.select('fixture'));
-  assert.equal(await android.evaluate(()=>CardProgram.running),false);
-  assert.equal(await android.evaluate(id=>mockBle.calls.some(c=>c.method==='disconnect'&&c.connectionId===id),liveId),true);
-  assert.equal(await android.evaluate(()=>mockBle.calls.some(c=>c.method==='write'&&atob(c.data).charCodeAt(6)===XiaobaiProtocol.OP.STOP_PROGRAM)),true);
-  const writes=await android.evaluate(()=>mockBle.calls.filter(c=>c.method==='write').length);await sleep(100);
-  assert.equal(await android.evaluate(()=>mockBle.calls.filter(c=>c.method==='write').length),writes);
-  assert.deepEqual(nativeErrors,[]);await context.close();
-  console.log('PASS model UI: first choice, restart, cancel, landscape targets, model catalogs/parameters, draft isolation, deferred naming, migration, late compile and native connect results.');
- }finally{await browser.close();}
-})().catch(e=>{console.error(e);process.exitCode=1;});
+const assert = require('node:assert/strict');
+const {readFile} = require('node:fs/promises');
+const http = require('node:http');
+const path = require('node:path');
+const {chromium} = require('playwright');
 
+const projectKey = 'cardModel:xiaobai:projects:v1';
+const activeKey = 'cardModel:xiaobai:active:v1';
+const defaultKey = 'cardDefaultModelV1';
+
+async function serveApp() {
+  if (process.env.CODELAB_TEST_URL) {
+    return {url: process.env.CODELAB_TEST_URL, close() {}};
+  }
+  const root = path.resolve(__dirname, '..');
+  const types = {
+    '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8', '.json': 'application/json',
+    '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png'
+  };
+  const server = http.createServer(async (request, response) => {
+    try {
+      const {pathname} = new URL(request.url, 'http://localhost');
+      const file = path.resolve(root, '.' + decodeURIComponent(pathname === '/' ? '/index.html' : pathname));
+      if (!file.startsWith(root + path.sep)) throw new Error('Path outside app');
+      const contents = await readFile(file);
+      response.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream');
+      response.end(contents);
+    } catch {
+      response.writeHead(404).end();
+    }
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  return {
+    url: `http://127.0.0.1:${server.address().port}/`,
+    close: () => new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+  };
+}
+
+async function assertHome(page) {
+  await page.getByRole('region', {name: '小白编程主页'}).waitFor();
+  assert.equal(await page.locator('.home-product').innerText(), '小白');
+  await page.waitForFunction(() => document.querySelector('.home-product img')?.naturalWidth > 0);
+  assert.equal(await page.getByRole('button', {name: /切换设备/}).count(), 0);
+  assert.equal(await page.locator('.model-picker, .model-card').count(), 0);
+  assert.deepEqual(await page.evaluate(() => ({
+    active: CardModelSession.current.id,
+    available: CardModels.list().map(model => model.id),
+    bluetoothReady: Boolean(window.CardBluetooth)
+  })), {active: 'xiaobai', available: ['xiaobai'], bluetoothReady: true});
+}
+
+const idle = page => page.waitForFunction(() => !CardPageTransition.busy);
+
+async function firstLaunch(page) {
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), defaultKey), null);
+  assert.equal(await page.locator('#resumeProject').isVisible(), false);
+  const navigation = await page.locator('.home-nav').evaluateAll(nodes => nodes.map(node => {
+    const {top, bottom, height} = node.getBoundingClientRect();
+    return {top, bottom, height};
+  }));
+  assert.equal(navigation.length, 3);
+  assert.ok(navigation.every(({top, bottom, height}) => top >= 0 && bottom <= 390 && height >= 44));
+  await page.locator('#newProject').click();
+  await idle(page);
+  await page.locator('#palette [data-card-id=motor-forward]').click();
+  await page.locator('#homeBtn').click();
+  await idle(page);
+  await page.reload();
+  await assertHome(page);
+  await page.locator('#resumeProject').click();
+  await idle(page);
+  assert.equal(await page.locator('#chain .program-block[data-card-id=motor-forward]').count(), 1);
+  await page.locator('#bluetoothBtn').click();
+  await page.locator('.bluetooth-page').waitFor();
+  await page.locator('.bt-back').click();
+  await page.waitForURL('**/#editor');
+  assert.equal(await page.locator('#chain .program-block[data-card-id=motor-forward]').count(), 1);
+}
+
+const oldSparkKey = 'cardModel:spark-ai:projects:v1';
+const legacyXiaobaiKey = 'xiaobaiProjectsV1';
+const ownedProject = {
+  id: 'xiaobai-project', name: '已有小白作品', updated: 2,
+  state: {
+    schemaVersion: 2, kind: 'free-canvas', selectedGroupId: 'group-one',
+    groups: [{id: 'group-one', x: 80, y: 160, startId: 'started', items: [
+      {uid: 'wait-block', id: 'wait-time', params: {duration: 2}}
+    ]}]
+  }
+};
+
+async function restoredProjects(page) {
+  assert.equal(await page.getByRole('button', {name: '打开：已有小白作品', exact: true}).count(), 1);
+  assert.equal(await page.getByRole('button', {name: '打开：其他型号作品', exact: true}).count(), 0);
+  assert.equal(await page.evaluate(() => XiaobaiDevicePreferences.create(localStorage).getDefault()), 'OLD-BLE');
+  assert.equal(await page.evaluate(() => XiaobaiDevicePreferences.create(localStorage).customName('OLD-BLE')), '教室小白');
+  await page.locator('#resumeProject').click();
+  await idle(page);
+  assert.equal(await page.locator('#chain [data-node-uid="wait-block"]').count(), 1);
+  await page.locator('#homeBtn').click();
+  await idle(page);
+  assert.deepEqual(await page.evaluate(keys => Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), Object.keys(restoredStorage)), restoredStorage);
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), activeKey), ownedProject.id);
+}
+
+const restoredStorage = {
+  [defaultKey]: 'spark-ai',
+  [oldSparkKey]: JSON.stringify([{...ownedProject, id: 'other', name: '其他型号作品', modelId: 'spark-ai'}]),
+  cardProjectsV1: '{旧型号读取失败',
+  [legacyXiaobaiKey]: JSON.stringify([ownedProject]),
+  xiaobaiActiveProjectV1: ownedProject.id,
+  xiaobaiDefaultDeviceV1: 'OLD-BLE',
+  xiaobaiDeviceNamesV1: JSON.stringify({'OLD-BLE': '教室小白'})
+};
+
+async function brokenLegacyProjects(page) {
+  assert.match(await page.locator('.home-error').innerText(), /旧版小白作品迁移未完成/);
+  await page.locator('#newProject').click();
+  await idle(page);
+  await page.locator('#palette [data-card-id=motor-forward]').click();
+  await page.locator('#homeBtn').click();
+  await idle(page);
+  assert.deepEqual(await page.evaluate(([projects, legacy]) => ({
+    rows: JSON.parse(localStorage.getItem(projects)).map(row => row.modelId),
+    legacy: localStorage.getItem(legacy)
+  }), [projectKey, legacyXiaobaiKey]), {rows: ['xiaobai'], legacy: 'malformed legacy'});
+}
+
+async function run() {
+  const app = await serveApp();
+  let browser;
+  try {
+    browser = await chromium.launch({channel: 'msedge', headless: true});
+    for (const [check, storage] of [
+      [firstLaunch, {}], [restoredProjects, restoredStorage],
+      [brokenLegacyProjects, {[legacyXiaobaiKey]: 'malformed legacy'}]
+    ]) {
+      const page = await browser.newPage({viewport: {width: 844, height: 390}, hasTouch: true});
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await page.addInitScript(entries => {
+        if (sessionStorage.getItem('testStorageSeeded')) return;
+        sessionStorage.setItem('testStorageSeeded', '1');
+        for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+      }, storage);
+      await page.goto(app.url);
+      await assertHome(page);
+      await check(page);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+    console.log('PASS Xiaobai startup, saved editor resume, Bluetooth navigation, and legacy storage preservation.');
+  } finally {
+    await browser?.close();
+    await app.close();
+  }
+}
+
+run().catch(error => {console.error(error); process.exitCode = 1;});

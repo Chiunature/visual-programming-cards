@@ -6,31 +6,27 @@ const memory = () => {
   return {getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, String(value)), removeItem: key => data.delete(key)};
 };
 const copy = value => JSON.parse(JSON.stringify(value));
-function allModelCardChecks() {
+function catalogCardChecks() {
   const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
-  const context = {DeviceModels, Receiver2226Protocol: {notice: 'test-only'}};
+  const context = {DeviceModels};
   context.window = context; vm.createContext(context);
-  for (const filename of ['xiaobai-model.js', 'spark-ai-model.js', 'lbs2206-model.js', 'tc01-model.js', 'receiver2226-model.js']) {
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', filename), 'utf8'), context, {filename});
-  }
-  const storage = memory(), counts = [];
-  for (const model of context.CardModels.list()) {
-    const cards = Object.values(model.catalog).flatMap(category => category.cards);
-    const item = (card, uid) => ({uid, id: card.id, params: Object.fromEntries(Object.entries(card.paramsSchema || {}).map(([name, schema]) => [name, copy(schema.default ?? null)])), ...(card.kind === 'loop' ? {children: []} : {})});
-    const ordinary = cards.find(card => card.kind !== 'loop');
-    const items = cards.map((card, index) => {
-      const result = item(card, `${model.id}-${index}`);
-      if (card.kind === 'loop') result.children.push(item(ordinary, `${model.id}-${index}-child`));
-      return result;
-    });
-    const state = {...documentState(), groups: [{id: 'all-types', x: -150.25, y: 84.5, startId: `${model.id}-start`, items}], selectedGroupId: 'all-types'};
-    const project = {id: `${model.id}-fixture`, modelId: model.id, name: '全部卡片类型', state};
-    const store = DeviceModels.createStore(storage, model.id); store.write([project]); store.setActive(project.id);
-    assert.deepEqual(store.read(), [project], `every ${model.id} card and its native defaults round trip`);
-    assert.equal(store.getActive(), project.id);
-    counts.push(`${model.id}:${items.length}`);
-  }
-  console.log(`PASS free-canvas all model cards: ${counts.join(', ')}.`);
+  const filename = path.join(__dirname, '../xiaobai-model.js');
+  vm.runInContext(fs.readFileSync(filename, 'utf8'), context, {filename});
+  const storage = memory(), model = context.CardModels.get('xiaobai');
+  const cards = Object.values(model.catalog).flatMap(category => category.cards);
+  const item = (card, uid) => ({uid, id: card.id, params: Object.fromEntries(Object.entries(card.paramsSchema || {}).map(([name, schema]) => [name, copy(schema.default ?? null)])), ...(card.kind === 'loop' ? {children: []} : {})});
+  const ordinary = cards.find(card => card.kind !== 'loop');
+  const items = cards.map((card, index) => {
+    const result = item(card, `${model.id}-${index}`);
+    if (card.kind === 'loop') result.children.push(item(ordinary, `${model.id}-${index}-child`));
+    return result;
+  });
+  const state = {...documentState(), groups: [{id: 'all-types', x: -150.25, y: 84.5, startId: `${model.id}-start`, items}], selectedGroupId: 'all-types'};
+  const project = {id: `${model.id}-fixture`, modelId: model.id, name: '全部卡片类型', state};
+  const store = DeviceModels.createStore(storage, model.id); store.write([project]); store.setActive(project.id);
+  assert.deepEqual(store.read(), [project], `every ${model.id} card and its native defaults round trip`);
+  assert.equal(store.getActive(), project.id);
+  console.log('PASS free-canvas: '+items.length+' Xiaobai catalog cards and their default parameters round trip.');
 }
 const documentState = () => ({
   schemaVersion: 2, kind: 'free-canvas',
@@ -178,7 +174,7 @@ async function browserChecks() {
     assert.equal(await projectButton.locator('.home-preview-chain .program-block').count(), 0);
     await projectButton.click(); await idle(); assert.deepEqual(await current(), savedStart);
     await page.reload(); await idle(); assert.deepEqual(await current(), savedStart);
-    // Populate every catalog card for every model with its native defaults and nested loop contents.
+    // Populate every Xiaobai catalog card with its default parameters and nested loop contents.
     const allTypes = await page.evaluate(() => {
       const results = [];
       for (const model of CardModels.list()) {
@@ -192,7 +188,7 @@ async function browserChecks() {
       }
       return results;
     });
-    assert.ok(allTypes.length >= 5); assert.ok(allTypes.every(result => result.types > 0 && result.exact), JSON.stringify(allTypes));
+    assert.deepEqual(allTypes.map(result => result.modelId), ['xiaobai']); assert.ok(allTypes.every(result => result.types > 0 && result.exact), JSON.stringify(allTypes));
     const multiple = {schemaVersion: 2, kind: 'free-canvas', groups: [
       {id: 'browser-left', x: -150, y: 30, startId: 'left-start', items: [{uid: 'browser-wait', id: 'wait-time', params: {duration: 3}}]},
       {id: 'browser-right', x: 480, y: -90, startId: null, items: [{uid: 'browser-loop', id: 'loop-count', params: {count: 4}, children: [{uid: 'browser-nested', id: 'motor-forward', params: {port: 'R/M2', duration: 0.5}}]}]},
@@ -223,8 +219,8 @@ async function browserChecks() {
     assert.deepEqual((await rows()).filter(row => row.id.startsWith('legacy')), legacy);
     assert.equal(await page.evaluate(() => localStorage.getItem('xiaobaiProjectsV1')), originalSource);
     assert.deepEqual(errors, []);
-    console.log('PASS free-canvas home: legacy edit guard, start-only save, reload, all model card storage, layout-fitted multiple chains and full document reopen.');
+    console.log('PASS free-canvas home: legacy edit guard, start-only save, reload, Xiaobai catalog card storage, layout-fitted multiple chains and full document reopen.');
   } finally {await browser.close();}
 }
 
-(async () => {storageChecks(); allModelCardChecks(); if (process.argv.includes('--ui')) await browserChecks();})().catch(error => {console.error(error); process.exitCode = 1;});
+(async () => {storageChecks(); catalogCardChecks(); if (process.argv.includes('--ui')) await browserChecks();})().catch(error => {console.error(error); process.exitCode = 1;});

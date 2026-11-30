@@ -57,8 +57,7 @@ const {closeBuildingBook}=require('./building-helpers.cjs');
   await p.frameLocator('.building-viewer iframe').locator('body[data-ready=true]').waitFor({timeout:45000});
   await p.evaluate(()=>CardBuildings.back());await p.locator('.building-viewer').waitFor({state:'hidden'});await ready();assert.equal(await page(),'8');assert.equal(await p.locator('#bb-reader-title').textContent(),'测试六册');
   await closeBuildingBook(p);await p.locator('[data-book-id="test-06"]').tap();await ready();assert.equal(await page(),'8','reopening the last album remembers its page');
-  await p.evaluate(()=>CardModelSession.select('tc01'));await p.getByRole('tab',{name:'搭建图',exact:true}).click();await p.getByText('暂无搭建图',{exact:true}).waitFor();assert.equal(await p.locator('.book-button').count(),0);assert.equal(await p.locator('#buildingBooksReader').isVisible(),false);
   assert.deepEqual(errors,[]);
-  console.log('PASS six albums (six guide pages + five eight-page test albums): 3 columns / 2 rows, vertical touch scroll, touch page turn, arrows, immediate slider thumb/page/progress, retarget and cancel during animation, page 8 viewer/album return, and device isolation.');
+  console.log('PASS six albums (six guide pages + five eight-page test albums): 3 columns / 2 rows, vertical touch scroll, touch page turn, arrows, immediate slider thumb/page/progress, retarget and cancel during animation, and page 8 viewer/album return.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

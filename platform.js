@@ -2,7 +2,7 @@
 (() => {
   const isAndroid = window.Capacitor?.getPlatform() === 'android';
   window.CardPlatform = Object.freeze({isAndroid, hardwareAvailable: !isAndroid});
-  // Remote entries share the editor's icon and transport state, across all models.
+  // Remote entries share the editor's icon and transport state.
   const bluetoothSource=document.getElementById('bluetoothBtn'),bluetoothButtons=new Set();
   function syncBluetoothButton(button){
     for(const state of ['is-connected','is-connecting'])button.classList.toggle(state,bluetoothSource.classList.contains(state));
@@ -69,7 +69,7 @@
     window.CardOta?.cancelForBackground?.();
     window.CardBluetooth?.suspendFirmware?.();
     window.CardProgram?.stop("应用进入后台，程序停止").catch(()=>{});
-    (window.CardModelSession ? window.CardModelSession.current.remote?.close?.() : window.CardRemote?.close());
+    window.CardRemote?.close();
     cancelDrag();
     finishParameters();
     save();
@@ -87,7 +87,6 @@
     if(window.CardBuildings?.back())return;
     const dialog = document.querySelector('dialog[open]');
     if (dialog) {
-      if(dialog.classList.contains('model-picker')&&(!window.CardModelSession?.selected||window.CardModelSession?.switching))return;
       dialog.close(); return;
     }
     if (closeNumberKeypad()) return;

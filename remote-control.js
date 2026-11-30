@@ -1,11 +1,11 @@
 (function(root) {
   'use strict';
-  const protocol=typeof module==='object'&&module.exports?require('./spark-protocol.js'):root.SparkProtocol;
+  const protocol=typeof module==='object'&&module.exports?require('./xiaobai-protocol.js'):root.XiaobaiProtocol;
   const keys=Object.freeze(['up','down','left','right','Y','A','X','B','R','L']);
   function frame(pressed=[]) {
     if(!Array.isArray(pressed)||pressed.some(key=>!keys.includes(key))) throw new Error('未知遥控按键。');
     if(pressed.filter(key=>keys.indexOf(key)<4).length>1) throw new Error('方向键一次只能选择一个方向。');
-    return protocol.frame(0xc1,Uint8Array.from(keys,key=>pressed.includes(key)?1:0));
+    return protocol.frame(0xc1,keys.map(key=>pressed.includes(key)?1:0));
   }
   // Only one write is in flight. Pending state is replaced, never replayed as old presses.
   class Session {

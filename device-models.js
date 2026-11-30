@@ -63,22 +63,6 @@
     }
     storage.setItem(key('xiaobai', 'migrated'), '1');
   }
-  function migrateSpark(storage) {
-    if(storage.getItem(key('spark-ai','migrated')))return;
-    if(storage.getItem(key('spark-ai','projects'))===null){
-      const raw=storage.getItem('cardProjectsV1');
-      let rows=raw?JSON.parse(raw):[];
-      if(!Array.isArray(rows))throw new Error('原 Spark AI 作品读取失败，原数据已保留。');
-      if(!raw){
-        const workspace=storage.getItem('visualProgramV2')||storage.getItem('visualProgramV1');
-        if(workspace)rows=[{id:'spark-workspace',name:'原有作品',updated:Date.now(),state:JSON.parse(workspace)}];
-      }
-      createStore(storage,'spark-ai').write(rows.filter(p=>p&&typeof p.id==='string'&&typeof p.name==='string'&&p.state).map(p=>({...p,modelId:'spark-ai'})));
-      const active=storage.getItem('cardActiveProjectV1');
-      if(active&&storage.getItem(key('spark-ai','active'))===null)createStore(storage,'spark-ai').setActive(active);
-    }
-    storage.setItem(key('spark-ai','migrated'),'1');
-  }
   function createRegistry() {
     const models = new Map();
     return {
@@ -89,6 +73,13 @@
       },
       get: id => models.get(id), list: () => [...models.values()]
     };
+  }
+  function createFixedSession(model) {
+    const {signal} = new AbortController();
+    return Object.freeze({
+      current: model, selected: true, switching: false,
+      capture: () => ({model, signal, isCurrent: () => true})
+    });
   }
   function createSession(registry, storage, hooks = {}) {
     let current = registry.get(storage.getItem(MODEL_KEY)) || registry.list()[0];
@@ -155,5 +146,5 @@
       async stop() { cancel(); if (runner) await runner.stop(); else await spec.stop?.(options); }
     };
   }
-  return {MODEL_KEY, key, blank, createStore, migrate, migrateSpark, createRegistry, createSession, createExecution};
+  return {MODEL_KEY, key, blank, createStore, migrate, createRegistry, createFixedSession, createSession, createExecution};
 });

@@ -33,25 +33,24 @@ assert.equal(bundle.format,1);assert.equal(bundle.hasSteps,true);assert.ok(Objec
  assert.equal(requests.filter(u=>u.endsWith(entry.prepared.file)).length,1,'reuse persistent prepared data after reload');
  await page.evaluate(()=>CardBuildings.close());
  await page.locator('.building-viewer').waitFor({state:'hidden'});await page.locator('#buildingBooksReader').waitFor({state:'hidden'});
- await page.locator('.home-model-entry').click();await page.locator('[data-model-id=tc01]').click();await page.getByRole('tab',{name:'搭建图',exact:true}).click();
- await page.getByText('暂无搭建图',{exact:true}).waitFor();assert.equal(await page.locator('.building-viewer iframe').getAttribute('src'),null);
+ assert.equal(await page.locator('.building-viewer iframe').getAttribute('src'),null);
  assert.deepEqual(errors,[]);
  
- // Cancel an in-flight prefetch by switching model; its late response cannot open a viewer.
+ // Cancel an in-flight prefetch by leaving the building shelf; its late response cannot open a viewer.
  const p=await browser.newPage({viewport:{width:751,height:360}});await p.addInitScript(()=>localStorage.setItem('cardDefaultModelV1','xiaobai'));
  await p.route('**/building-catalog.json',r=>r.fulfill({json:{...catalog,xiaobai:[entry]}}));
  let release,startedResolve;const started=new Promise(r=>startedResolve=r),held=new Promise(r=>release=r);
  await p.route('**/'+entry.prepared.file,async route=>{startedResolve();await held;await route.fulfill({json:bundle}).catch(()=>{});});
  await p.goto('http://127.0.0.1:4173/dist/#home');await p.getByRole('tab',{name:'搭建图',exact:true}).click();await Promise.race([started,new Promise((_,reject)=>setTimeout(()=>reject(Error('prefetch did not start')),10000))]);
- await p.locator('.home-model-entry').click();await p.locator('[data-model-id=tc01]').click();release();
- await p.getByRole('tab',{name:'搭建图',exact:true}).click();await p.getByText('暂无搭建图',{exact:true}).waitFor();
+ await p.getByRole('tab',{name:'我的作品',exact:true}).click();release();
+ await p.getByRole('tab',{name:'我的作品',exact:true,selected:true}).waitFor();
  assert.equal(await p.locator('.building-viewer').isVisible(),false);
  assert.equal(await p.locator('.building-viewer iframe').getAttribute('src'),null);
  
  // A new content version has a different cache identity and must be prepared again.
  const updated={...entry,prepared:{...entry.prepared,version:'f'.repeat(64)}};
  await page.route('**/building-catalog.json',r=>r.fulfill({json:{...catalog,xiaobai:[updated]}}));
- await page.evaluate(()=>localStorage.setItem('cardDefaultModelV1','xiaobai'));await page.reload();
+ await page.reload();
  await page.getByRole('tab',{name:'搭建图',exact:true}).click();await openBuilding(page,/机器鸭 v2/);
  await frame.locator('body[data-ready=true]').waitFor({timeout:60000});
  assert.ok(page.frames().some(f=>f.url().includes('f'.repeat(64))));

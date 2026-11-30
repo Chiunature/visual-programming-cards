@@ -15,7 +15,7 @@ import com.getcapacitor.*;
 import com.getcapacitor.annotation.*;
 import java.util.*;
 
-/** Foreground-only Spark BLE byte transport. All mutable GATT state lives on main. */
+/** Foreground-only Xiaobai BLE byte transport. All mutable GATT state lives on main. */
 @CapacitorPlugin(name="SparkBle", permissions={
     @Permission(alias="nearby", strings={Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT}),
     @Permission(alias="location", strings={Manifest.permission.ACCESS_FINE_LOCATION})
@@ -55,11 +55,7 @@ public class SparkBlePlugin extends Plugin {
     private String operation="";
     private boolean subscribed=false, foreground=true;
     private boolean remoteUsed=false;
-    private String profile="xiaobai", lbsWriteMode="", tcWriteMode="", tcLineEnding="";
-    private UUID selectedService=SERVICE, selectedNotify=CHARACTERISTIC, selectedWrite=WRITE_CHARACTERISTIC;
-    private int lbsMaxBytes=0, lbsSafeActions=0;
     private String closingReason="";
-    private final UploadGate uploadGate=new UploadGate();
     private final OtaTransport ota=new OtaTransport();
     private byte[][] otaChunks;
     private int otaChunkIndex;
@@ -224,56 +220,29 @@ public class SparkBlePlugin extends Plugin {
         }
         connectNow(call);
     }
-    private static final class ConnectRequest {
-        final BluetoothDevice device;final String id,profile;final UUID service,notify,write;
-        ConnectRequest(BluetoothDevice device,String id,String profile,UUID service,UUID notify,UUID write) {
-            this.device=device;this.id=id;this.profile=profile;this.service=service;this.notify=notify;this.write=write;
+    private BluetoothDevice validateConnectRequest(PluginCall call) {
+        String requested=call.getString("profile","xiaobai");
+        if(!"xiaobai".equals(requested)) {
+            if(call.getBoolean("probeOnly",false))call.reject("只读探测仅支持小白。","PROBE_READ_ONLY");
+            else call.reject("未知设备协议");
+            return null;
         }
-    }
-    private ConnectRequest validateConnectRequest(PluginCall call) {
         String id=call.getString("deviceId","");
         BluetoothDevice device=found.get(id);
-        String requested=call.getString("profile","xiaobai");
-        if(call.getBoolean("probeOnly",false)&&!requested.equals("xiaobai")) {call.reject("只读探测仅支持小白。","PROBE_READ_ONLY");return null;}
         // Recovery explicitly targets the UID-bound stable native address. Never search by name.
-        if(device==null&&requested.equals("xiaobai")&&call.getBoolean("boundDevice",false)&&BluetoothAdapter.checkBluetoothAddress(id)) {
+        if(device==null&&call.getBoolean("boundDevice",false)&&BluetoothAdapter.checkBluetoothAddress(id)) {
             try {device=adapter.getRemoteDevice(id);}catch(Exception ignored) {}
         }
-        if(device==null) {call.reject("设备不在本次扫描结果中，请重新搜索。");return null;}
-        if(!requested.equals("xiaobai") && !requested.equals("spark-ai") && !requested.equals("tc01") && !requested.equals("lbs2206") && !requested.equals("inspect") && !requested.equals("keleqi")) {call.reject("未知设备协议");return null;}
-        UUID service=SERVICE,notify=CHARACTERISTIC,write=requested.equals("spark-ai")?CHARACTERISTIC:WRITE_CHARACTERISTIC;
-        if(requested.equals("tc01")) {
-            try {
-                service=UUID.fromString(call.getString("serviceUuid",""));
-                write=UUID.fromString(call.getString("writeUuid",""));
-                String notification=call.getString("notifyUuid","");
-                notify=notification.isEmpty()?write:UUID.fromString(notification);
-            }catch(Exception e){call.reject("TC-01 的 BLE UUID 尚未确认。");return null;}
-            String mode=call.getString("writeMode","");
-            if((!mode.equals("response")&&!mode.equals("no-response"))||!Tc01Frame.validEnding(call.getString("lineEnding",null))) {call.reject("TC-01 写入方式或字符串结束符未确认。");return null;}
-        }
-        if(requested.equals("lbs2206")) {
-            try {
-                service=UUID.fromString(call.getString("serviceUuid",""));
-                notify=UUID.fromString(call.getString("notifyUuid",""));
-                write=UUID.fromString(call.getString("writeUuid",""));
-            }catch(Exception e){call.reject("LBS2206 的 GATT UUID 尚未确认");return null;}
-            int max=call.getInt("maxFrameBytes",0);
-            String mode=call.getString("writeMode","");
-            if(max<4 || max>20 || (!mode.equals("response")&&!mode.equals("no-response"))) {call.reject("LBS2206 单帧传输配置无效");return null;}
-        }
-        return new ConnectRequest(device,id,requested,service,notify,write);
+        if(device==null)call.reject("设备不在本次扫描结果中，请重新搜索。");
+        return device;
     }
     private void connectNow(PluginCall call) {
         if(!ready(call,false)) return;
         if(ota.active()) {call.reject("固件升级期间请先结束当前升级。","OTA_EXCLUSIVE");return;}
-        ConnectRequest checked=validateConnectRequest(call);if(checked==null)return;
-        BluetoothDevice device=checked.device;String id=checked.id,requested=checked.profile;
-        UUID service=checked.service,notify=checked.notify,write=checked.write;
+        BluetoothDevice device=validateConnectRequest(call);if(device==null)return;
+        String id=call.getString("deviceId","");
         stopScanInternal("connecting");
-        profile=requested;probeOnly=call.getBoolean("probeOnly",false);selectedService=service;selectedNotify=notify;selectedWrite=write;
-        tcWriteMode=call.getString("writeMode","");tcLineEnding=call.getString("lineEnding","");
-        lbsWriteMode=call.getString("writeMode","");lbsMaxBytes=call.getInt("maxFrameBytes",0);lbsSafeActions=call.getInt("safeActions",0);
+        probeOnly=call.getBoolean("probeOnly",false);
         connectionId=call.getString("connectionId","");deviceId=id;connectCall=call;
         BleDeviceName observed=foundNames.get(id);
         String cachedName=null;
@@ -320,7 +289,6 @@ public class SparkBlePlugin extends Plugin {
     @PluginMethod public void subscribe(PluginCall call) {main.post(()->{
         if(!matches(call)) return;
         if(subscribed) {call.resolve();return;}
-        if(profile.equals("tc01")&&(characteristic.getProperties()&(BluetoothGattCharacteristic.PROPERTY_NOTIFY|BluetoothGattCharacteristic.PROPERTY_INDICATE))==0) {subscribed=true;call.resolve();return;}
         beginOperation(call,"subscribe");
         try {
             BluetoothGattDescriptor descriptor=characteristic.getDescriptor(CCCD);
@@ -333,22 +301,6 @@ public class SparkBlePlugin extends Plugin {
             if(!accepted) throw new IllegalStateException();
         } catch(Exception e) {closeConnection("无法订阅主机通知，请重新连接。");}
     });}
-    @PluginMethod public void prepareUpload(PluginCall call) {main.post(()->{
-        if(!profile.equals("spark-ai")) {call.reject("只有 Spark AI 支持编译文件上传。");return;}
-        if(!matches(call)) return;
-        if(!subscribed) {call.reject("请先订阅主机通知。");return;}
-        if(uploadGate.active()) {call.reject("已有文件正在发送。");return;}
-        try {uploadGate.begin(call.getInt("bytes",0),call.getInt("slot",0),call.getBoolean("run",false));}
-        catch(IllegalArgumentException error) {call.reject(error.getMessage());return;}
-        if(negotiatedMtu>=138) {JSObject result=new JSObject();result.put("mtu",negotiatedMtu);call.resolve(result);return;}
-        beginOperation(call,"mtu");
-        try {if(!gatt.requestMtu(512)) throw new IllegalStateException();}
-        catch(Exception error) {closeConnection("无法协商发送所需的 MTU，请重新连接。");}
-    });}
-    @PluginMethod public void finishUpload(PluginCall call) {main.post(()->{
-        if(connectionId.equals(call.getString("connectionId",""))) uploadGate.reset();
-        call.resolve();
-    });}
     @PluginMethod public void write(PluginCall call) {main.post(()->{
         if(!matches(call)) return;
         if(!subscribed) {call.reject("请先订阅设备通知。");return;}
@@ -357,33 +309,16 @@ public class SparkBlePlugin extends Plugin {
         try {bytes=Base64.decode(call.getString("data",""),Base64.NO_WRAP);} catch(Exception e) {call.reject("无效的蓝牙数据。");return;}
         // An unverified discovery candidate never inherits normal control or OTA write authority.
         if(probeOnly&&!OtaProbeGate.validProgramRead(bytes)) {call.reject("只读探测连接不能发送控制指令。","PROBE_READ_ONLY");return;}
-        // Validate against the connection profile; LBS frames are never sent to Xiaobai.
-        boolean remote=!profile.equals("keleqi") && RemoteFrame.valid(bytes);
-        boolean programming=!profile.equals("keleqi") && ProgramFrame.valid(bytes);
-        boolean multi=profile.equals("xiaobai") && MultiProgramFrame.valid(bytes);
-        if(remote && uploadGate.active()) {call.reject("程序发送期间不能使用遥控。");return;}
-        if(profile.equals("keleqi")) {
-            // KLQ1 is a streaming protocol. JS owns whole-frame serialization and
-            // CRC/RPC matching; the native lease only admits one conservative BLE chunk.
-            if(bytes.length<1 || bytes.length>20 || bytes.length>negotiatedMtu-3) {call.reject("科乐奇蓝牙分片须为 1 至 20 字节，且不得超过 MTU。");return;}
-        } else if(profile.equals("tc01")) {
-            if(!Tc01Frame.valid(bytes,tcLineEnding)||bytes.length>negotiatedMtu-3) {call.reject("无效或超长的 TC-01 遥控字符串。");return;}
-            remote=false;remoteUsed=true;
-        } else if(profile.equals("lbs2206")) {
-            if(!LbsFrame.valid(bytes,lbsMaxBytes,lbsSafeActions) || bytes.length>negotiatedMtu-3) {call.reject("无效或超长的 LBS2206 完整帧，未发送。");return;}
-            remote=false;
-        } else if(profile.equals("spark-ai")) {
-            if(bytes.length>negotiatedMtu-3) {call.reject("Spark AI 数据帧超过 MTU。");return;}
-            if(!remote && !SparkControlFrame.valid(bytes) && !uploadGate.accept(bytes)) {call.reject("无效的 Spark AI 上传或控制指令。");return;}
-        } else if(!remote && !programming && !multi) {call.reject("无效的小白控制指令。");return;}
+        boolean remote=RemoteFrame.valid(bytes);
+        boolean programming=ProgramFrame.valid(bytes);
+        boolean multi=MultiProgramFrame.valid(bytes);
+        if(!remote && !programming && !multi) {call.reject("无效的小白控制指令。");return;}
         if(remote) remoteUsed=true;
         if(multi) {beginProgramWrite(call,bytes);return;}
         beginOperation(call,"write");
         BluetoothGattCharacteristic target=writeCharacteristic;
         int type=(target.getProperties()&BluetoothGattCharacteristic.PROPERTY_WRITE)!=0
             ? BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT:BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
-        if(profile.equals("tc01")) type=tcWriteMode.equals("response")?BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT:BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
-        if(profile.equals("lbs2206")) type=lbsWriteMode.equals("response")?BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT:BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
         try {
             boolean accepted;
             if(Build.VERSION.SDK_INT>=33) accepted=gatt.writeCharacteristic(target,bytes,type)==BluetoothStatusCodes.SUCCESS;
@@ -410,7 +345,7 @@ public class SparkBlePlugin extends Plugin {
         if(expected!=gatt||!epoch.equals(connectionId)||generation!=gattGeneration||
            operationCall!=call||!operation.equals("programWrite")||programWrite!=transfer)return;
         if(programPump!=null)main.removeCallbacks(programPump);
-        if(!foreground||!subscribed||ota.active()||!profile.equals("xiaobai")) {closeConnection("多组程序发送被中止，请重新连接。");return;}
+        if(!foreground||!subscribed||ota.active()) {closeConnection("多组程序发送被中止，请重新连接。");return;}
         try {
             long now=SystemClock.elapsedRealtime(),delay=transfer.delay(now,lastNotificationAt);
             if(delay>0) {main.postDelayed(programPump,delay);return;}
@@ -440,7 +375,7 @@ public class SparkBlePlugin extends Plugin {
     }
     @PluginMethod public void beginOta(PluginCall call) {main.post(()->{
         if(!matches(call))return;
-        if(!profile.equals("xiaobai")||!subscribed||uploadGate.active()) {call.reject("请先连接并订阅小白主机。");return;}
+        if(!subscribed) {call.reject("请先连接并订阅小白主机。");return;}
         if(ota.active()) {call.reject("升级通道已经开启。");return;}
         // No release/heartbeat may be sent into Boot, including from background cleanup.
         remoteUsed=false;ota.begin(probeOnly);ota.observedRx(lastNotificationAt);
@@ -450,7 +385,7 @@ public class SparkBlePlugin extends Plugin {
     });}
     @PluginMethod public void writeOta(PluginCall call) {main.post(()->{
         if(!matches(call))return;
-        if(!profile.equals("xiaobai")||!subscribed||!ota.active()) {call.reject("升级通道尚未开启。");return;}
+        if(!subscribed||!ota.active()) {call.reject("升级通道尚未开启。");return;}
         try {otaChunks=ota.prepare(Base64.decode(call.getString("data",""),Base64.NO_WRAP));}
         catch(Exception error) {call.reject(error.getMessage());return;}
         otaChunkIndex=0;beginOperation(call,"otaWrite");
@@ -508,7 +443,7 @@ public class SparkBlePlugin extends Plugin {
         // Never continue a partial C4 frame after backgrounding/disconnect intent.
         if(programWrite!=null) {closeConnection(reason);return;}
         if(operation.equals("release")) return;
-        if(profile.equals("keleqi") || probeOnly || ota.active() || !remoteUsed || gatt==null || !subscribed) {closeConnection(reason);return;}
+        if(probeOnly || ota.active() || !remoteUsed || gatt==null || !subscribed) {closeConnection(reason);return;}
         if(!operation.isEmpty()) return;
         remoteUsed=false;
         operation="release";
@@ -521,8 +456,7 @@ public class SparkBlePlugin extends Plugin {
         int type=(target.getProperties()&BluetoothGattCharacteristic.PROPERTY_WRITE)!=0
             ? BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT:BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
         try {
-            if(profile.equals("tc01"))type=tcWriteMode.equals("response")?BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT:BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
-            byte[] bytes=profile.equals("tc01")?Tc01Frame.stopped(tcLineEnding):RemoteFrame.released();
+            byte[] bytes=RemoteFrame.released();
             boolean accepted;
             if(Build.VERSION.SDK_INT>=33) accepted=gatt.writeCharacteristic(target,bytes,type)==BluetoothStatusCodes.SUCCESS;
             else {target.setWriteType(type);target.setValue(bytes);accepted=gatt.writeCharacteristic(target);}
@@ -534,7 +468,7 @@ public class SparkBlePlugin extends Plugin {
         cancelProgramWrite();
         if(otaPump!=null)main.removeCallbacks(otaPump);
         otaPump=null;otaChunks=null;otaChunkIndex=0;ota.close();
-        uploadGate.reset();negotiatedMtu=23;
+        negotiatedMtu=23;
         closingReason="";remoteUsed=false;probeOnly=false;
         if(connectTimeout!=null) main.removeCallbacks(connectTimeout);
         if(operationTimeout!=null) main.removeCallbacks(operationTimeout);
@@ -629,7 +563,7 @@ public class SparkBlePlugin extends Plugin {
     }
     // END PHYSICAL GATT CLOSE BARRIER
     private void receive(BluetoothGatt source,BluetoothGattCharacteristic item,byte[] value) {
-        if(source!=gatt || !selectedNotify.equals(item.getUuid()) || value==null) return;
+        if(source!=gatt || !CHARACTERISTIC.equals(item.getUuid()) || value==null) return;
         lastNotificationAt=SystemClock.elapsedRealtime();
         if(ota.active()) {
             for(byte[] frame:ota.receive(value,SystemClock.elapsedRealtime())) {
@@ -643,52 +577,22 @@ public class SparkBlePlugin extends Plugin {
     }
     private final BluetoothGattCallback callback=new BluetoothGattCallback() {
         @Override public void onMtuChanged(BluetoothGatt source,int mtu,int status) {main.post(()->{
-            if(source!=gatt) return;
-            if(status==BluetoothGatt.GATT_SUCCESS) negotiatedMtu=mtu;
-            if(!operation.equals("mtu")) return;
-            if(status!=BluetoothGatt.GATT_SUCCESS||mtu<138) {closeConnection("主机 MTU 不足，无法发送 128 字节程序分包。");return;}
-            if(operationTimeout!=null) main.removeCallbacks(operationTimeout);
-            PluginCall call=operationCall;operationCall=null;operation="";
-            if(call!=null) {JSObject result=new JSObject();result.put("mtu",mtu);call.resolve(result);}
-            if(!closingReason.isEmpty()) releaseAndClose(closingReason);
+            if(source==gatt&&status==BluetoothGatt.GATT_SUCCESS) negotiatedMtu=mtu;
         });}
         @Override public void onConnectionStateChange(BluetoothGatt source,int status,int newState) {main.post(()->handleConnectionStateChange(source,status,newState));}
         @Override public void onServicesDiscovered(BluetoothGatt source,int status) {main.post(()->{
             if(source!=gatt || connectCall==null) return;
             if(status!=BluetoothGatt.GATT_SUCCESS) {closeConnection("服务发现失败（GATT "+status+"）。");return;}
-            if(profile.equals("inspect")) {
-                JSArray services=new JSArray();
-                for(BluetoothGattService foundService:source.getServices()) {
-                    JSObject row=new JSObject();row.put("uuid",foundService.getUuid().toString());JSArray chars=new JSArray();
-                    for(BluetoothGattCharacteristic ch:foundService.getCharacteristics()) {
-                        JSObject entry=new JSObject();entry.put("uuid",ch.getUuid().toString());entry.put("properties",ch.getProperties());chars.put(entry);
-                    }
-                    row.put("characteristics",chars);services.put(row);
-                }
-                JSObject result=new JSObject();result.put("services",services);result.put("connectionId",connectionId);
-                PluginCall inspection=connectCall;connectCall=null;inspection.resolve(result);closeConnection("GATT 检查完成，未发送业务指令");return;
-            }
-            BluetoothGattService service=source.getService(selectedService);
-            characteristic=service==null?null:service.getCharacteristic(selectedNotify);
-            if(characteristic==null) {closeConnection("未找到当前型号配置的 GATT 服务或通知特征。");return;}
+            BluetoothGattService service=source.getService(SERVICE);
+            characteristic=service==null?null:service.getCharacteristic(CHARACTERISTIC);
+            if(characteristic==null) {closeConnection("未找到小白主机的 GATT 服务或通知特征。");return;}
             int p=characteristic.getProperties();
-            if(!profile.equals("tc01")&&(p&(BluetoothGattCharacteristic.PROPERTY_NOTIFY|BluetoothGattCharacteristic.PROPERTY_INDICATE))==0) {closeConnection("主机不支持所需的通知能力。");return;}
+            if((p&(BluetoothGattCharacteristic.PROPERTY_NOTIFY|BluetoothGattCharacteristic.PROPERTY_INDICATE))==0) {closeConnection("主机不支持所需的通知能力。");return;}
             fallbackCharacteristic=(p&(BluetoothGattCharacteristic.PROPERTY_WRITE|BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE))!=0?characteristic:null;
-            BluetoothGattCharacteristic preferred=service.getCharacteristic(selectedWrite);
+            BluetoothGattCharacteristic preferred=service.getCharacteristic(WRITE_CHARACTERISTIC);
             if(preferred!=null&&(preferred.getProperties()&(BluetoothGattCharacteristic.PROPERTY_WRITE|BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE))!=0) writeCharacteristic=preferred;
-            else writeCharacteristic=profile.equals("xiaobai")?fallbackCharacteristic:null;
+            else writeCharacteristic=fallbackCharacteristic;
             if(writeCharacteristic==null) {closeConnection("主机不支持所需的写入能力。");return;}
-            if(profile.equals("keleqi"))fallbackCharacteristic=null; // KLQ2 always writes FFF2, never FFF1.
-            if(profile.equals("tc01")) {
-                fallbackCharacteristic=null;
-                int required=tcWriteMode.equals("response")?BluetoothGattCharacteristic.PROPERTY_WRITE:BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE;
-                if((writeCharacteristic.getProperties()&required)==0) {closeConnection("TC-01 写入属性与配置不符。");return;}
-            }
-            if(profile.equals("lbs2206")) {
-                fallbackCharacteristic=null;
-                int required=lbsWriteMode.equals("response")?BluetoothGattCharacteristic.PROPERTY_WRITE:BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE;
-                if((writeCharacteristic.getProperties()&required)==0) {closeConnection("LBS2206 写入属性与已确认配置不符");return;}
-            }
             main.removeCallbacks(connectTimeout);
             JSObject result=new JSObject(),properties=new JSObject();
             properties.put("notify",(p&BluetoothGattCharacteristic.PROPERTY_NOTIFY)!=0);
