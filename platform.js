@@ -1,7 +1,8 @@
 // Capacitor injects its bridge before these shared scripts run. Desktop stays unchanged.
 (() => {
-  const isAndroid = window.Capacitor?.getPlatform() === 'android';
-  window.CardPlatform = Object.freeze({isAndroid, hardwareAvailable: !isAndroid});
+  const platform = window.Capacitor?.getPlatform();
+  const isAndroid = platform === 'android';
+  window.CardPlatform = Object.freeze({isAndroid, isIOS: platform === 'ios', hardwareAvailable: !isAndroid});
   // Remote entries share the editor's icon and transport state.
   const bluetoothSource=document.getElementById('bluetoothBtn'),bluetoothButtons=new Set();
   function syncBluetoothButton(button){
