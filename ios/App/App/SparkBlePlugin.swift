@@ -21,6 +21,9 @@ public class SparkBlePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelega
         CAPPluginMethod(name: "openSettings", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "write", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "useFallbackWrite", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "beginOta", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "writeOta", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "endOta", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "disconnect", returnType: CAPPluginReturnPromise)
 
     ]
@@ -42,6 +45,14 @@ public class SparkBlePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelega
         }
     }
 
+    // Release builds stay gated until the signed update and recovery paths pass hardware acceptance.
+    #if DEBUG
+    private let otaVersion = 1
+    #else
+    private let otaVersion = 0
+    #endif
+    private var ota: SparkOtaTransport?
+    private var lastNotificationTime = -Double.infinity
     private var adapterState: [String: Any] {
         ["permission": permission, "permissionState": permission,
          "permissionsGranted": permission == "granted", "available": central?.state != .unsupported,
@@ -49,7 +60,7 @@ public class SparkBlePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelega
          "locationEnabled": true, "scanning": activeScanID != nil,
          "connected": receiveCharacteristic != nil && !closing, "connectionId": connectionID ?? "",
          "deviceId": currentDevice?.identifier.uuidString ?? "", "disconnecting": closing,
-         "otaTransportVersion": 0, "otaActive": false]
+         "otaTransportVersion": otaVersion, "otaActive": ota != nil]
     }
 
     @objc func getState(_ call: CAPPluginCall) {
@@ -73,6 +84,8 @@ public class SparkBlePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelega
     private var pendingAccess: CAPPluginCall?
     private var pendingScan: CAPPluginCall?
     private var activeScanID:String?
+    private var observedNames: [UUID: [String: Any]] = [:]
+    private var queuedConnection: (call: CAPPluginCall, id: String, device: CBPeripheral)?
     private var discoveredDevices: [UUID: CBPeripheral] = [:]
 
     @objc func requestAccess(_ call: CAPPluginCall) {
@@ -154,6 +167,7 @@ public class SparkBlePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelega
             activeScanID = scanID
 
             discoveredDevices.removeAll()
+            observedNames.removeAll()
 
             central.scanForPeripherals(withServices: nil)
             call.resolve(["scanning": true, "scanId": scanID])
@@ -199,20 +213,30 @@ public class SparkBlePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelega
         advertisementData: [String: Any],
         rssi RSSI: NSNumber
     ) {
-        let advertisedName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
-        let name = advertisedName ?? peripheral.name ?? "未命名设备"
-        print("[小白 BLE] 发现 \(name) | 信号 \(RSSI) | ID \(peripheral.identifier)")
-
         guard let scanID = activeScanID else { return }
-
-        discoveredDevices[peripheral.identifier] = peripheral
-
-        notifyListeners("scanResult", data: [
-            "scanId": scanID,
-            "deviceId": peripheral.identifier.uuidString,
-            "name": advertisedName ?? peripheral.name ?? "",
-            "rssi": RSSI.intValue
-        ])
+        let id = peripheral.identifier
+        let advertised = advertisementData[CBAdvertisementDataLocalNameKey] as? String
+        let cached = peripheral.name ?? ""
+        func clean(_ value: String) -> String {
+            let prefix = value.prefix { $0 != "\0" }
+            return String(prefix).components(separatedBy: .controlCharacters).joined()
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let raw = advertised ?? (observedNames[id]?["advertisedName"] as? String) ?? ""
+        let broadcast = clean(raw), systemName = clean(cached)
+        let source = !broadcast.isEmpty ? "advertisement" : systemName.isEmpty ? "unnamed" : "system-cache"
+        let name = broadcast.isEmpty ? systemName : broadcast
+        let metadata: [String: Any] = [
+            "name": name, "advertisedName": raw, "cachedName": cached, "nameSource": source,
+            "nameObservedAt": Date().timeIntervalSince1970 * 1000, "nameObservation": "scan"
+        ]
+        observedNames[id] = metadata
+        discoveredDevices[id] = peripheral
+        var row = metadata
+        row["scanId"] = scanID
+        row["deviceId"] = id.uuidString
+        row["rssi"] = RSSI.intValue
+        notifyListeners("scanResult", data: row)
     }
 
     private let robotService = CBUUID(string: "FFF0")
@@ -250,28 +274,48 @@ public class SparkBlePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelega
                 call.reject("请开启蓝牙并重新扫描")
                 return
             }
-            guard self.currentDevice == nil else {
-                call.reject("设备正在连接、已连接或正在断开")
+            guard let text = call.getString("deviceId"), let id = UUID(uuidString: text) else {
+                call.reject("设备标识无效")
                 return
             }
-            guard let text = call.getString("deviceId"),
-                  let id = UUID(uuidString: text),
-                  let device = self.discoveredDevices[id] else {
-                call.reject("找不到这台设备，请重新扫描")
+            var candidate = self.discoveredDevices[id]
+            if candidate == nil && call.getBool("boundDevice") == true {
+                candidate = central.retrievePeripherals(withIdentifiers: [id]).first
+            }
+            guard let device = candidate else { call.reject("找不到这台设备，请重新扫描"); return }
+            if self.currentDevice != nil {
+                guard let nextID = connectionID, self.ota == nil, self.queuedConnection == nil,
+                      self.connectionID != nextID else {
+                    call.reject("当前连接暂时不能切换")
+                    return
+                }
+                self.queuedConnection = (call, nextID, device)
+                self.closeCurrentConnection()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                    if self.queuedConnection?.call === call { self.cancelQueued("等待旧设备断开超时") }
+                }
                 return
             }
+            self.startConnection(call, connectionID: connectionID, device: device, central: central)
+        }
+    }
 
-            self.probeOnly = call.getBool("probeOnly") ?? false
-            self.connectionID = connectionID
-            self.currentDevice = device
-            self.pendingDiscovery = call
-            device.delegate = self
-            central.connect(device)
+    private func cancelQueued(_ message: String) {
+        queuedConnection?.call.reject(message)
+        queuedConnection = nil
+    }
 
-            DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
-                guard self.pendingDiscovery === call else { return }
-                self.finishProbe(error: "连接或查找 FFF0 超时")
-            }
+    private func startConnection(_ call: CAPPluginCall, connectionID: String?, device: CBPeripheral, central: CBCentralManager) {
+        self.probeOnly = call.getBool("probeOnly") ?? false
+        self.connectionID = connectionID
+        self.currentDevice = device
+        self.pendingDiscovery = call
+        device.delegate = self
+        central.connect(device)
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+            guard self.pendingDiscovery === call else { return }
+            self.finishProbe(error: "连接或查找 FFF0 超时")
         }
     }
 
@@ -348,9 +392,18 @@ public class SparkBlePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelega
             "fallbackWrite": tx !== rx && canWrite(rx),
             "writeCharacteristic": tx.uuid.uuidString
         ]
-        call.resolve(["deviceId": device.identifier.uuidString, "connectionId": id,
+        var result: [String: Any] = ["deviceId": device.identifier.uuidString, "connectionId": id,
                       "properties": properties, "probeOnly": call.getBool("probeOnly") ?? false,
-                      "otaTransportVersion": 0])
+                      "otaTransportVersion": otaVersion]
+        if let names = observedNames[device.identifier] {
+            result.merge(names) { _, latest in latest }
+            result["nameObservation"] = "last-scan"
+        } else if let cached = device.name {
+            result["name"] = cached
+            result["cachedName"] = cached
+            result["nameSource"] = "system-cache"
+        }
+        call.resolve(result)
     }
 
     @objc func subscribe(_ call: CAPPluginCall) {
@@ -394,13 +447,44 @@ public class SparkBlePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelega
     public func peripheral(_ device: CBPeripheral, didUpdateValueFor item: CBCharacteristic, error: Error?) {
         guard device === currentDevice, item === receiveCharacteristic, !closing,
               let id = connectionID, error == nil, let data = item.value else { return }
+        lastNotificationTime = ProcessInfo.processInfo.systemUptime
+        if let ota = ota {
+            if let frame = ota.receive(data, at: lastNotificationTime) {
+                notifyListeners("otaNotification", data: ["connectionId": id, "data": frame.base64EncodedString()])
+            }
+            return
+        }
         notifyListeners("notification", data: ["connectionId": id, "data": data.base64EncodedString()])
+    }
+
+    @objc func beginOta(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard self.otaVersion == 1, let id = self.connectionID, call.getString("connectionId") == id,
+                  !self.closing, self.receiveCharacteristic?.isNotifying == true,
+                  self.pendingWrite == nil, self.ota == nil else {
+                call.reject("当前连接无法开启升级通道")
+                return
+            }
+            self.remoteUsed = false
+            self.ota = SparkOtaTransport(readOnly: self.probeOnly, lastRx: self.lastNotificationTime)
+            call.resolve(["chunkBytes": 20, "chunkIntervalMs": 40, "rxQuietMs": 40, "otaTransportVersion": self.otaVersion])
+        }
+    }
+
+    @objc func endOta(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let id = self.connectionID, call.getString("connectionId") == id, self.ota != nil else {
+                call.resolve()
+                return
+            }
+            self.disconnect(call)
+        }
     }
 
     @objc func useFallbackWrite(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             guard let id = self.connectionID, call.getString("connectionId") == id,
-                  !self.closing, self.pendingWrite == nil, let rx = self.receiveCharacteristic,
+                  !self.closing, self.ota == nil, self.pendingWrite == nil, let rx = self.receiveCharacteristic,
                   rx.properties.contains(.write) || rx.properties.contains(.writeWithoutResponse) else {
                 call.reject("备用写入特征不可用")
                 return
@@ -410,7 +494,10 @@ public class SparkBlePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelega
         }
     }
 
-    @objc func write(_ call: CAPPluginCall) {
+    @objc func write(_ call: CAPPluginCall) { enqueueWrite(call, isOta: false) }
+    @objc func writeOta(_ call: CAPPluginCall) { enqueueWrite(call, isOta: true) }
+
+    private func enqueueWrite(_ call: CAPPluginCall, isOta: Bool) {
         DispatchQueue.main.async {
             guard let id = self.connectionID, call.getString("connectionId") == id,
                   !self.closing, self.receiveCharacteristic?.isNotifying == true,
@@ -419,8 +506,10 @@ public class SparkBlePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelega
                 return
             }
             guard self.pendingWrite == nil else { call.reject("上一帧仍在写入"); return }
-            guard let encoded = call.getString("data"), encoded.utf8.count <= 64,
-                  let bytes = Data(base64Encoded: encoded), SparkBleFrame.valid(Array(bytes), probeOnly: self.probeOnly) else {
+            guard isOta == (self.ota != nil) else { call.reject("当前连接的写入通道不匹配"); return }
+            guard let encoded = call.getString("data"), encoded.utf8.count <= (isOta ? 236 : 64),
+                  let bytes = Data(base64Encoded: encoded), (isOta ? self.ota?.prepare(Array(bytes)) == true : SparkBleFrame.valid(Array(bytes), probeOnly: self.probeOnly)),
+                  isOta || bytes[4] != 0xc2 || bytes[6] != 0x61 || self.otaVersion == 1 else {
                 call.reject("无效的小白协议帧")
                 return
             }
@@ -447,6 +536,15 @@ public class SparkBlePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelega
         }
         waitingForCapacity = false
         // Keep each robot UART fragment within a single short ATT write.
+        if let ota = ota, let call = pendingWrite {
+            let delay = ota.delay(at: ProcessInfo.processInfo.systemUptime)
+            if delay > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    if self.pendingWrite === call { self.writeChunk() }
+                }
+                return
+            }
+        }
         let limit = min(20, device.maximumWriteValueLength(for: type))
         guard limit > 0 else { failWrite("无法取得蓝牙写入长度"); return }
         let end = min(writeOffset + limit, writeData.count)
@@ -454,12 +552,14 @@ public class SparkBlePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelega
         writeOffset = end
         if writeData[4] == 0xc1 { remoteUsed = true }
         if writeData[4] == 0xc2 && writeData[6] == 1 { remoteUsed = false }
+        if end == writeData.count { ota?.markSubmitted() }
         device.writeValue(chunk, for: tx, type: type)
         if type == .withoutResponse { didSendChunk() }
     }
 
     private func didSendChunk() {
         guard !closing, let call = pendingWrite else { return }
+        ota?.markWritten(at: ProcessInfo.processInfo.systemUptime)
         if writeOffset == writeData.count {
             pendingWrite = nil
             call.resolve()
@@ -506,6 +606,11 @@ public class SparkBlePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelega
     }
 
     func suspendConnection() {
+        cancelQueued("设备切换已取消")
+        closeCurrentConnection()
+    }
+
+    private func closeCurrentConnection() {
         guard let device = currentDevice, !closing else { return }
         closing = true
         pendingDiscovery?.reject("连接已取消")
@@ -546,6 +651,11 @@ public class SparkBlePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelega
 
     @objc func disconnect(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
+            if let queued = self.queuedConnection, call.getString("connectionId") == queued.id {
+                self.cancelQueued("设备切换已取消")
+                call.resolve(["localReleased": true, "remoteDisconnectionConfirmed": false])
+                return
+            }
             if let requested = call.getString("connectionId"), requested == self.lastReleasedID,
                requested != self.connectionID {
                 call.resolve(["localReleased": true, "remoteDisconnectionConfirmed": false])
@@ -557,7 +667,7 @@ public class SparkBlePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelega
                 return
             }
             self.disconnectCalls.append(call)
-            self.suspendConnection()
+            self.closeCurrentConnection()
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
                 guard let index = self.disconnectCalls.firstIndex(where: { $0 === call }) else { return }
                 self.disconnectCalls.remove(at: index)
@@ -591,6 +701,8 @@ public class SparkBlePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelega
         releasePending = false
         releaseSubmitted = false
         waitingForCapacity = false
+        ota = nil
+        lastNotificationTime = -Double.infinity
         writeData = Data()
         for call in disconnectCalls {
             call.resolve(["localReleased": true, "remoteDisconnectionConfirmed": false])
@@ -606,6 +718,14 @@ public class SparkBlePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelega
         currentDevice = nil
         pendingDiscovery?.reject(message)
         pendingDiscovery = nil
+        if let next = queuedConnection {
+            queuedConnection = nil
+            if let central = central, central.state == .poweredOn {
+                startConnection(next.call, connectionID: next.id, device: next.device, central: central)
+            } else {
+                next.call.reject("蓝牙不可用，设备切换已取消")
+            }
+        }
     }
 
     public func centralManager(

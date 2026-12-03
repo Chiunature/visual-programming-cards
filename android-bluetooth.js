@@ -63,6 +63,11 @@ window.createXiaobaiBluetooth = ({model=CardModels.get('xiaobai')}={}) => {
     trigger.classList.toggle('is-connected',connected||otaConnected);trigger.classList.toggle('is-connecting',Boolean(connecting||scanning||requesting||otaConnecting));
     trigger.title=trigger.ariaLabel=otaConnection.phase!=='idle'?value.text:current?`蓝牙已连接：${nameOf(current)}`:connecting?`正在连接：${nameOf(connecting)}`:scanning?'正在搜索设备':'蓝牙未连接';
   }
+  let switchingDevice = false;
+  function canSwitchDevice(){
+    return window.CardPlatform?.isIOS && !otaExclusive && !firmware?.snapshot().busy &&
+      !window.CardProgram?.running && !link?.learned?.getSnapshot().busy;
+  }
   function render(){
     if(disposed)return;
     renderStatus();$('#btRadioState').textContent=!state?'检查中':!state.available?'不可用':(!state.requiresLocation&&!state.permissionsGranted)?'待授权':state.bluetoothEnabled?'已开启':'已关闭';
@@ -73,7 +78,7 @@ window.createXiaobaiBluetooth = ({model=CardModels.get('xiaobai')}={}) => {
     readySummary.textContent=!state?'正在检查手机状态':readyForScan?'手机已准备好':!state.available?'此手机不支持蓝牙扫描':!state.bluetoothEnabled?'请开启手机蓝牙':!state.permissionsGranted?'请允许扫描权限':'请开启系统定位';
     readyBox.classList.toggle('is-ready',readyForScan);readyBox.classList.toggle('needs-action',Boolean(state&&!readyForScan));
     if(state&&!readyForScan)settings.open=true;
-    const search=$('.bt-search');search.disabled=!initialized||(state&&!state.available)||Boolean(current)||requesting;search.textContent=requesting?'等待授权…':scanning?'停止扫描':hasScanned?'重新扫描':'扫描设备';
+    const search=$('.bt-search');search.disabled=!initialized||(state&&!state.available)||Boolean(current&&!canSwitchDevice())||switchingDevice||requesting;search.textContent=requesting?'等待授权…':scanning?'停止扫描':hasScanned?'重新扫描':'扫描设备';
     $('.bt-scan-description').textContent=scanning?'正在查找附近设备…':`选择你的${model.name}主机${rows.size?' · '+rows.size+' 台':''}`;page.classList.toggle('is-scanning',scanning);
     $('.bt-current').hidden=!current&&!connecting;$('.bt-current h2').textContent=nameOf(current||connecting||{});$('#btDisconnect').textContent=connecting?'取消连接':'断开';$('.bt-rename-current').hidden=!current;
     const list=$('.bt-list'),defaultId=prefs.getDefault();
@@ -82,7 +87,7 @@ window.createXiaobaiBluetooth = ({model=CardModels.get('xiaobai')}={}) => {
       if(device.deviceId===current?.deviceId)return;let row=renderedRows.get(device.deviceId);
       if(!row){row=document.createElement('li');row.className='bt-device';row.dataset.deviceId=device.deviceId;row.innerHTML='<span class="bt-signal"></span><div class="bt-device-info"><strong></strong><small></small></div><div class="bt-device-actions"><button type="button" class="bt-button bt-rename">重命名</button><button type="button" class="bt-button bt-connect">连接</button></div>';for(let i=1;i<=4;i++){const bar=document.createElement('i');bar.style.height=`${6+i*5}px`;row.querySelector('.bt-signal').append(bar);}row.querySelector('.bt-connect').onclick=()=>manualConnect(rows.get(device.deviceId));row.querySelector('.bt-rename').onclick=()=>renameDevice(rows.get(device.deviceId));renderedRows.set(device.deviceId,row);list.append(row);}
       CardBluetoothPage.device(row,device,{name:nameOf(device),isDefault:device.deviceId===defaultId,nameInfo:prefs.describeName?.(device)});
-      const button=row.querySelector('.bt-connect');button.textContent=connecting?.deviceId===device.deviceId?'连接中…':'连接';button.disabled=Boolean(current||connecting?.manual);
+      const button=row.querySelector('.bt-connect');button.textContent=connecting?.deviceId===device.deviceId?'连接中…':current&&canSwitchDevice()?'切换到此设备':'连接';button.disabled=Boolean(switchingDevice||otaExclusive||(current&&!canSwitchDevice())||connecting?.manual);
     });
     $('.bt-empty').hidden=Boolean(list.childElementCount||current||connecting);$('.bt-empty strong').textContent=scanning?'正在扫描…':hasScanned?'暂未发现主机':'尚未扫描';$('.bt-empty > span:last-child').textContent=scanning?'请保持主机在手机附近':hasScanned?'请重试或手动选择设备':'打开主机电源后开始扫描';
   }
@@ -168,9 +173,38 @@ window.createXiaobaiBluetooth = ({model=CardModels.get('xiaobai')}={}) => {
     desiredMode=protocol.MODE.PROGRAM;location.hash='editor';
     await firmware.onProgramRequested({interactive:true});return true;
   }
-  async function manualConnect(device){if(disposed||otaExclusive)return;await cancelFlow('用户手动选择');const ticket=++version;flow={ticket,kind:'manual-connect',timer:null};try{await establish(device,ticket,true);if(!valid(ticket))return;prefs.setDefault(device.deviceId);flow=null;tell(`已连接并设为默认设备：${nameOf(device)}`);render();}catch(error){if(valid(ticket)){flow=null;if(await offerBoundRecovery(device,error)){render();return;}failure(new Error(`连接 ${nameOf(device)} 失败：${error.message}`));}render();}}
+  async function manualConnect(device){
+    if(!device||disposed||otaExclusive||switchingDevice||current?.deviceId===device.deviceId)return;
+    const previous=current;
+    if(previous&&!canSwitchDevice())return;
+    switchingDevice=true;
+    const cancelling=cancelFlow('用户手动选择');
+    const ticket=version;
+    try{
+      await cancelling;
+      if(!valid(ticket)||otaExclusive)return;
+      flow={ticket,kind:'manual-connect',timer:null};
+      if(previous){
+        if(current!==previous||!canSwitchDevice())return;
+        clearConnection();
+        tell(`正在从 ${nameOf(previous)} 切换到 ${nameOf(device)}…`);
+        await native.disconnect({connectionId:previous.connectionId});
+        if(!valid(ticket)||otaExclusive||location.hash!=='#bluetooth')return;
+      }
+      await establish(device,ticket,true);
+      if(!valid(ticket)||current?.deviceId!==device.deviceId)return;
+      prefs.setDefault(device.deviceId);
+      tell(`已连接并设为默认设备：${nameOf(device)}`);
+    }catch(error){
+      if(valid(ticket)&&!await offerBoundRecovery(device,error))failure(new Error(`连接 ${nameOf(device)} 失败：${error.message}`));
+    }finally{
+      if(flow?.ticket===ticket)flow=null;
+      switchingDevice=false;
+      render();
+    }
+  }
   async function manualScan(){if(otaExclusive)return;await cancelFlow('用户手动扫描');await beginScan('manual-scan',10000);}
-  async function ensureConnected(){if(otaExclusive||disposed||!CardModelSession.selected||CardModelSession.switching)return false;if(current&&link&&!link.closed)return true;if(firmware?.hasRecovery()){firmware.onProgramRequested().catch(()=>{});return false;}if(autoPromise||flow||connecting||scanning||requesting)return autoPromise||false;autoPromise=(async()=>{const id=prefs.getDefault();await beginScan(id?'auto-default':'auto-first',id?timing.defaultScanMs:timing.firstScanMs,id);})().finally(()=>{autoPromise=null;});return autoPromise;}
+  async function ensureConnected(){if(otaExclusive||disposed||!CardModelSession.selected||CardModelSession.switching)return false;if(current&&link&&!link.closed)return true;if(firmware?.hasRecovery()){firmware.onProgramRequested().catch(()=>{});return false;}if(switchingDevice||autoPromise||flow||connecting||scanning||requesting)return autoPromise||false;autoPromise=(async()=>{const id=prefs.getDefault();await beginScan(id?'auto-default':'auto-first',id?timing.defaultScanMs:timing.firstScanMs,id);})().finally(()=>{autoPromise=null;});return autoPromise;}
   function clearConnection({otaOwned=false}={}){firmware?.disconnected(current?.connectionId||transport?.connectionId,{owned:otaOwned});if(current&&!otaOwned)window.dispatchEvent(new Event('xiaobai-disconnected'));link?.close();link?.learned?.dispose();transport?.close();link=null;transport=null;current=null;connecting=null;clearOtaConnection();render();}
   async function disconnect(){
     const requestedVersion=version;

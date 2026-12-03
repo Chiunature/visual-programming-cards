@@ -38,6 +38,7 @@ enum SparkBleFrame {
             case 0x55: return hasID && (1...10).contains(b[11]) && zero(12)
             case 0x56: return b[7] <= 1 && zero(8)
             case 0x57: return hasID && b[11] <= 1 && zero(12)
+            case 0x61: return zero(7)
             case 0x60: return b[7] < 12 && zero(8)
             default: return false
             }

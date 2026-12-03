@@ -17,7 +17,7 @@ const corrupted = Uint8Array.from(display);
 corrupted[corrupted.length - 2] ^= 1;
 const vectors = [
   [query, true, true], [enter, false, true], [enter, true, false],
-  [command(1, 0x60, [2]), true, true], [command(1, 0x61), false, false],
+  [command(1, 0x60, [2]), true, true], [command(1, 0x61), false, true], [command(1, 0x61), true, false],
   [start, false, true], [display, false, true], [stop, false, true],
   [start, true, false], [corrupted, false, false], [display.slice(0, -1), false, false]
 ];

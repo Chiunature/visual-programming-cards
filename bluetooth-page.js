@@ -59,7 +59,8 @@ window.CardBluetoothPage = (() => {
     signal.replaceChildren(...Array.from({length:4},(_,i)=>{const bar=document.createElement('i');bar.style.height=`${5+i*4}px`;bar.classList.toggle('lit',i<level);return bar;}));
     signal.setAttribute('aria-label',`信号${['','较弱','一般','良好','很强'][level]}`);
     const info=nameInfo||window.XiaobaiDevicePreferences?.describeName(entry,name!==entry.name?name:'');
-    row.querySelector('small').textContent=`${info?.description||entry.name||entry.deviceId.slice(-8)} · 信号${['','较弱','一般','良好','很强'][level]}`;
+    const suffix=window.CardPlatform?.isIOS && entry.deviceId ? ` · ID …${entry.deviceId.slice(-8)}` : '';
+    row.querySelector('small').textContent=`${info?.description||entry.name||entry.deviceId.slice(-8)}${suffix} · 信号${['','较弱','一般','良好','很强'][level]}`;
     row.title=`${info?.description||entry.name||''} · ${entry.deviceId} · ${entry.rssi} dBm`;
     row.dataset.nameSource=info?.source||'unknown';
     const rename=row.querySelector('.bt-rename');
@@ -67,7 +68,7 @@ window.CardBluetoothPage = (() => {
   }
   function nameDetails(page,entry,info){
     const line=page.querySelector('.bt-current-name-source');if(!line)return;
-    line.hidden=!entry||!info;line.textContent=info?.description||'';
+    line.hidden=!entry||!info;line.textContent=(info?.description||'')+(window.CardPlatform?.isIOS&&entry?.deviceId?` · ID …${entry.deviceId.slice(-8)}`:'');
     line.dataset.nameSource=info?.source||'unknown';
     if(info)line.title=`广播原名：${JSON.stringify(info.advertisedName)}；系统缓存：${JSON.stringify(info.cachedName)}`;
   }

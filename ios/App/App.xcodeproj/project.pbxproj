@@ -17,6 +17,7 @@
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		521B758630BEAB4800B29A80 /* SparkBlePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 521B758530BEAB3100B29A80 /* SparkBlePlugin.swift */; };
 		F17A00000000000000000001 /* SparkBleFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = F17A00000000000000000002 /* SparkBleFrame.swift */; };
+		F17A00000000000000000003 /* SparkOtaTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = F17A00000000000000000004 /* SparkOtaTransport.swift */; };
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
 /* End PBXBuildFile section */
 
@@ -32,6 +33,7 @@
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
 		521B758530BEAB3100B29A80 /* SparkBlePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparkBlePlugin.swift; sourceTree = "<group>"; };
 		F17A00000000000000000002 /* SparkBleFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparkBleFrame.swift; sourceTree = "<group>"; };
+		F17A00000000000000000004 /* SparkOtaTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparkOtaTransport.swift; sourceTree = "<group>"; };
 		9582B6822FE993A50072D4E8 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
@@ -70,6 +72,7 @@
 			children = (
 				521B758530BEAB3100B29A80 /* SparkBlePlugin.swift */,
 				F17A00000000000000000002 /* SparkBleFrame.swift */,
+				F17A00000000000000000004 /* SparkOtaTransport.swift */,
 				9582B6822FE993A50072D4E8 /* SceneDelegate.swift */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
@@ -168,6 +171,7 @@
 				9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
 				521B758630BEAB4800B29A80 /* SparkBlePlugin.swift in Sources */,
 				F17A00000000000000000001 /* SparkBleFrame.swift in Sources */,
+				F17A00000000000000000003 /* SparkOtaTransport.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
