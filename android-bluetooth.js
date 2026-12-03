@@ -1,8 +1,8 @@
-// Android owns discovery and GATT. This file owns one cancellable connection flow.
+// The native BLE plugin owns discovery and GATT. This file owns one cancellable connection flow.
 window.createXiaobaiBluetooth = ({model=CardModels.get('xiaobai')}={}) => {
-  if (!window.CardPlatform?.isAndroid) return window.createModelBluetoothPreview(model);
+  if (!window.CardPlatform?.isAndroid && !window.CardPlatform?.isIOS) return window.createModelBluetoothPreview(model);
   if(model.id==='xiaobai'&&!window.XiaobaiFirmware)throw new Error('主控固件核对组件未加载，请重新打开或更新 App。');
-  const native=window.Capacitor.registerPlugin('SparkBle'),protocol=model.bluetooth.protocol();
+  const native=window.Capacitor.Plugins?.SparkBle ?? window.Capacitor.registerPlugin('SparkBle'),protocol=model.bluetooth.protocol();
   const prefs=window.XiaobaiDevicePreferences.create(localStorage,model.id);
   const timing=window.__XIAOBAI_BLE_TIMING||model.bluetooth.timing;
   let disposed=false,otaExclusive=false,firmware=null;
@@ -94,7 +94,7 @@ window.createXiaobaiBluetooth = ({model=CardModels.get('xiaobai')}={}) => {
   async function beginScan(kind,durationMs,targetId=''){
     if(disposed||otaExclusive)return;
     const ticket=++version;flow={ticket,kind,targetId,timer:null,candidates:[]};requesting=true;render();
-    try{if(!await ensureAccess(ticket))return;rows.clear();scanId=crypto.randomUUID();hasScanned=true;scanning=true;requesting=false;tell(kind==='auto-default'?`正在查找默认设备“${prefs.customName(targetId)||model.name+'设备'}”…`:kind==='auto-first'?`正在自动查找${model.name}设备…`:'正在扫描附近设备…');trace('扫描开始',null,kind);render();await native.startScan({scanId});if(!valid(ticket))return;flow.timer=setTimeout(()=>finishScan(ticket).catch(failure),durationMs);}
+    try{if(!await ensureAccess(ticket))return;rows.clear();scanId=crypto.randomUUID();hasScanned=true;scanning=true;requesting=false;tell(kind==='auto-default'?`正在查找默认设备“${prefs.customName(targetId)||model.name+'设备'}”…`:kind==='auto-first'?`正在自动查找${model.name}设备…`:'正在扫描附近设备…');trace('扫描开始',null,kind);render();await native.startScan(window.CardPlatform?.isIOS ? {scanId,managedScan:true} : {scanId});if(!valid(ticket))return;flow.timer=setTimeout(()=>finishScan(ticket).catch(failure),durationMs);}
     catch(error){if(valid(ticket)){flow=null;scanning=false;requesting=false;failure(error);}render();}
   }
   async function finishScan(ticket){
@@ -212,7 +212,7 @@ window.createXiaobaiBluetooth = ({model=CardModels.get('xiaobai')}={}) => {
   })().catch(error=>failure(new Error('手机蓝牙初始化失败：'+error.message)));
   $('.bt-search').onclick=()=>{if(scanning||connecting)cancelFlow('用户停止').then(()=>tell('已停止搜索或连接。'));else manualScan().catch(failure);};$('#btDisconnect').onclick=()=>disconnect().catch(failure);$('.bt-rename-current').onclick=()=>renameDevice(current);
   $('#btAccess').onclick=async()=>{try{if(state?.permissionsGranted||state?.permissionState==='denied')await native.openSettings({target:'app'});else{state=await native.requestAccess();render();}}catch(error){failure(error);}};$('#btSystemSettings').onclick=()=>native.openSettings({target:'bluetooth'}).catch(failure);$('#btLocationSettings').onclick=()=>native.openSettings({target:'location'}).catch(failure);
-  $('.bt-copy').onclick=async()=>{try{await navigator.clipboard.writeText('Xiaobai Android BLE diagnostics\n'+logs.join('\n'));tell('诊断已复制。');}catch{tell('复制失败，可展开诊断并长按选中文字。',true);}};
+  $('.bt-copy').onclick=async()=>{try{await navigator.clipboard.writeText('Xiaobai BLE diagnostics\n'+logs.join('\n'));tell('诊断已复制。');}catch{tell('复制失败，可展开诊断并长按选中文字。',true);}};
   function route(){if(disposed)return;const show=location.hash==='#bluetooth';page.hidden=!show;document.body.classList.toggle('bluetooth-open',show);if(show){closeParamEditor();document.title='手机蓝牙 · Drluck CodeLab';ready.then(refresh).catch(failure);}else{CardBluetoothPage.closePanels(page);if(flow?.kind==='manual-scan')cancelFlow('离开蓝牙界面').catch(()=>{});if(location.hash==='#editor'){document.title=document.querySelector('.brand-title').textContent+' · Drluck CodeLab';window.CardCanvas?.layout();if(!document.getElementById('remoteControl')?.open)enterProgram().catch(failure);ready.then(ensureConnected).catch(failure);}}if(location.hash!=='#editor')firmware?.leaveProgram('已离开编程界面。');if(!otaExclusive&&location.hash!=='#editor'&&!document.getElementById('remoteControl')?.open){desiredMode=null;programEntry=null;const target=link;if(target?.suspendProgram)target.suspendProgram().catch(failure);else target?.stopHeartbeat();}}
   trigger.onclick=()=>window.CardOpenBluetooth('#editor');$('.bt-back').onclick=()=>window.CardBluetoothBack();window.addEventListener('hashchange',route,{signal:lifecycle.signal});window.addEventListener('card-bluetooth-route',route,{signal:lifecycle.signal});
   document.addEventListener('visibilitychange',()=>{if(document.hidden){firmware?.cancel({background:true,reason:'应用进入后台，升级已停止。'}).catch(()=>{});const connectionId=transport?.connectionId;cancelFlow('应用进入后台').catch(()=>{});clearConnection();if(connectionId)native.disconnect({connectionId}).catch(()=>{});}else ready.then(refresh).catch(failure);},{signal:lifecycle.signal});const statusTimer=setInterval(renderStatus,250);
@@ -460,6 +460,7 @@ window.createXiaobaiBluetooth = ({model=CardModels.get('xiaobai')}={}) => {
   const otaAdapter=model.id!=='xiaobai'?null:{
     traceOta(stage,detail=''){if(!disposed)trace('OTA '+stage,null,typeof detail==='string'?detail:JSON.stringify(detail));},
     async prepare(){
+      if(window.CardPlatform?.isIOS && !this.nativeSupported)throw new Error("此 iOS 版本尚未支持主控固件升级，请使用支持升级的设备。");
       if(disposed)throw new Error('设备会话已关闭。');
       otaExclusive=true;await cancelFlow('主控升级接管连接');
       await ready;

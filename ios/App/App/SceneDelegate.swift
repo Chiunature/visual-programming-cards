@@ -2,8 +2,10 @@ import UIKit
 import Capacitor
 
 class DrluckBridgeViewController: CAPBridgeViewController {
+    let sparkBle = SparkBlePlugin()
+
     override func capacitorDidLoad() {
-        bridge?.registerPluginInstance(SparkBlePlugin())
+        bridge?.registerPluginInstance(sparkBle)
     }
 }
 
@@ -18,6 +20,19 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window?.makeKeyAndVisible()
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
+    }
+
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        UIApplication.shared.isIdleTimerDisabled = true
+    }
+
+    func sceneWillResignActive(_ scene: UIScene) {
+        UIApplication.shared.isIdleTimerDisabled = false
+        (window?.rootViewController as? DrluckBridgeViewController)?.sparkBle.interruptRemote()
+    }
+
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        (window?.rootViewController as? DrluckBridgeViewController)?.sparkBle.suspendConnection()
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {

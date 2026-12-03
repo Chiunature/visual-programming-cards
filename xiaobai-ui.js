@@ -119,7 +119,15 @@
       const firmware=window.CardBluetooth?.firmware;
       if(firmware?.hasRecovery?.()&&!window.CardBluetooth?.connected&&!await firmware.ensureReady({interactive:true,reason:'run'}))return;
       const connection=window.CardBluetooth?.remoteConnection?.();
-      if(!connection){notice('请先连接'+(model?.name||'小白')+'。');location.hash='bluetooth';return;}
+      if(!connection){
+        if(window.CardPlatform?.isIOS && window.CardBluetooth?.connected){
+          notice('蓝牙已连接，编程通道尚未就绪。');
+          return;
+        }
+        notice('请先连接'+(model?.name||'小白')+'。');
+        location.hash='bluetooth';
+        return;
+      }
       if(connection.ensureFirmware&&!await connection.ensureFirmware({interactive:true,reason:'run'}))return;
       if(!valid()||document.hidden||location.hash!=='#editor')return;
       if(multiPinned&&(!connection.multiProgram||!XiaobaiMultiProgram.releaseAllows(pin,connection.firmware||firmware)))throw new Error('请先进入编程模式并核对本 App 对应的主控版本。');

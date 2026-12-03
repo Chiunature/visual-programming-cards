@@ -57,7 +57,8 @@
     }
     const ready=Boolean(session&&!session.closed);
     buttons.forEach(b=>b.disabled=!ready&&!allowLocalPress());
-    status.textContent=ready?(window.CardModelSession?.current.name||'小白')+'已连接':failureMessage||'未连接遥控';status.classList.toggle('is-connected',ready);status.classList.toggle('is-error',!ready&&Boolean(failureMessage));
+    const idleStatus = !connection && window.CardBluetooth?.connected ? '蓝牙已连接，遥控未就绪' : '未连接遥控';
+    status.textContent=ready?(window.CardModelSession?.current.name||'小白')+'已连接':failureMessage||idleStatus;status.classList.toggle('is-connected',ready);status.classList.toggle('is-error',!ready&&Boolean(failureMessage));
   }
   buttons.forEach(button=>{
     const key=button.dataset.remoteKey;

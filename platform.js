@@ -56,8 +56,8 @@
     remoteReturn=null;window.CardBluetoothReturnHash=null;
     location.hash=returnHash;routeBluetooth();
   };
-  if (!isAndroid) return;
-  document.documentElement.classList.add('android-app');
+  if (!isAndroid && !window.CardPlatform.isIOS) return;
+  if (isAndroid) document.documentElement.classList.add('android-app');
 
   function save() {
     // Do not overwrite an active project while its home thumbnail is being viewed.
@@ -66,7 +66,10 @@
       else window.CardHome?.save();
     }
   }
+  let suspended = false;
   function suspend() {
+    if (suspended) return;
+    suspended = true;
     window.CardOta?.cancelForBackground?.();
     window.CardBluetooth?.suspendFirmware?.();
     window.CardProgram?.stop("应用进入后台，程序停止").catch(()=>{});
@@ -105,7 +108,7 @@
   }
   // Save each completed edit, including undo/redo, before Android can kill the process.
   document.addEventListener('card-workspace-changed', save);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) suspend(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) suspend(); else suspended = false; });
   window.addEventListener('pagehide', save);
   // Returning to the launcher keeps the last file open for a moment only.
   // After that the app rests on the home screen, so a later launch starts there.
@@ -121,17 +124,18 @@
   };
   const cancelRestOnHome = () => clearTimeout(homeTimer);
   document.addEventListener('visibilitychange', () => {
+    if (!isAndroid) return;
     if (document.hidden) scheduleRestOnHome(); else cancelRestOnHome();
   });
   document.addEventListener('DOMContentLoaded', async () => {
     try {
       const app = window.Capacitor.registerPlugin('App');
-      await app.addListener('backButton', () => { back(app).catch(console.error); });
-      await app.addListener('appStateChange', ({isActive}) => { if (!isActive) suspend(); });
+      if (isAndroid) await app.addListener('backButton', () => { back(app).catch(console.error); });
+      await app.addListener('appStateChange', ({isActive}) => { if (!isActive) suspend(); else suspended = false; });
       await app.addListener('pause', suspend);
     } catch (error) {
-      console.error('Android lifecycle setup failed', error);
-      window.showExecutionNotice?.('系统返回键初始化失败，请使用界面上的返回按钮。');
+      console.error('App lifecycle setup failed', error);
+      window.showExecutionNotice?.('应用状态监听初始化失败。');
     }
   });
 })();
